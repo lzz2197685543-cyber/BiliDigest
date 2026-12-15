@@ -186,7 +186,31 @@ export async function fetchVideoInfo(bvid, aid) {
 }
 
 /**
- * 拉取字幕轨道：重试 + cid 校验 + 空数组退避。
+ * 权威轨道清单：`x/web-interface/view?bvid=&cid=`
+ *
+ * 这个接口**不带字幕地址**，但会如实回答「这个分P 收录了哪几条字幕轨」，
+ * 且 `id_str` 稳定（实测 12/12 次完全一致）。
+ *
+ * 对比之下 `x/player/v2` 的 `id_str` 会被 CDN 串号污染：同一个 cid 查 12 次
+ * 能给出 9 个不同的 id_str，每个还都配着一条能下载的、属于别的视频的字幕。
+ *
+ * 所以这里返回的 id 集合当作白名单用：player 接口里 id_str 不在名单上的
+ * 一律不要。名单为空 = 这个分P 压根没有字幕，此时 player 接口给什么都不信。
+ */
+export async function fetchAuthoritativeTracks(bvid, aid, cid) {
+  const key = bvid ? `bvid=${bvid}` : `aid=${aid}`;
+  const d = await getJson(`${API_VIEW}?${key}&cid=${cid}`);
+  const list = (d.subtitle && d.subtitle.list) || [];
+  return list.map((t) => ({
+    id: String(t.id_str || t.id || ""),
+    lan: t.lan || "",
+    lan_doc: t.lan_doc || "",
+    ai_type: t.ai_type,
+  }));
+}
+
+/**
+ * 拉取字幕轨道：重试 + 权威白名单 + 空数组退避。
  * 规则与 server/bili.py 的 fetch_subtitles 完全一致。
  *
  * 接口选择（实测对比见 ARCHITECTURE.md）：
@@ -201,10 +225,30 @@ export async function fetchSubtitleTracks(bvid, cid, onLog, aid) {
   let deadEnd = 0;
   const deadline = Date.now() + SUBTITLE_MAX_MS;
 
+  // 先问权威接口「这个分P 到底有没有字幕」。
+  // 拿不到（网络异常 / 接口改版）时 allowed 保持 null，退化成原来的 cid 校验。
+  let allowed = null;
+  try {
+    const auth = await fetchAuthoritativeTracks(bvid, aid, cid);
+    allowed = new Set(auth.map((t) => t.id));
+    if (!allowed.size) {
+      // 关键分支：分P 没有收录任何字幕轨。
+      // 此时 player 接口仍会时不时吐出别的视频的字幕（且能正常下载），
+      // 绝不能采信，否则用户看到的是完全无关的内容。
+      log(`权威接口：cid=${cid} 没有收录字幕，停止向 player 接口取数`);
+      return [];
+    }
+    log(`权威接口：cid=${cid} 有 ${allowed.size} 条轨道（${auth.map((t) => t.lan).join("/")}）`);
+  } catch (e) {
+    log(`权威接口不可用（${e.message}），退化为 cid 校验`);
+  }
+
   // 两个接口轮换，避免单个接口的分片问题持续命中
   const endpoints = [];
   if (aid) endpoints.push(`${API_PLAYER_WBI}?aid=${aid}&cid=${cid}`);
   endpoints.push(`${API_PLAYER}?bvid=${bvid}&cid=${cid}`);
+
+  let rejected = 0;
 
   for (let attempt = 0; attempt < SUBTITLE_MAX_ATTEMPTS; attempt++) {
     if (Date.now() > deadline) {
@@ -226,7 +270,13 @@ export async function fetchSubtitleTracks(bvid, cid, onLog, aid) {
     for (const t of tracks) {
       const url = String(t.subtitle_url || "").trim();
       if (!url) continue;
-      const key = String(t.id_str || t.id || url);
+      const id = String(t.id_str || t.id || "");
+      if (allowed && !allowed.has(id)) {
+        // 串号轨道：id 不在权威名单里
+        rejected += 1;
+        continue;
+      }
+      const key = id || url;
       if (seen.has(key)) continue;
       seen.add(key);
       clean.push(t);
@@ -238,12 +288,14 @@ export async function fetchSubtitleTracks(bvid, cid, onLog, aid) {
     await sleep(SUBTITLE_RETRY_DELAY * deadEnd);
   }
 
-  // 收口：只要有一条轨道的地址里嵌着 cid，说明这批数据确实是本视频的。
-  // 此时 AI 轨只留命中 cid 的（挡住 CDN 串号），但**人工字幕一律保留**——
-  // 人工 CC 的地址从来不含 cid，被这条规则连带误杀就等于把 CC 弄丢了，
-  // 而 CC 恰恰是优先级最高的那一档。
-  // 一条命中都没有（地址已改成纯哈希）就不能据此丢弃，全部放行，
-  // 让下载后的时长校验（validSpan）兜底。
+  if (rejected) {
+    log(`丢弃 ${rejected} 条串号轨道（id 不在权威名单），命中 ${clean.length} 条`);
+  }
+
+  // 已经按权威名单筛过，不必再做 cid 收敛
+  if (allowed) return clean;
+
+  // ---- 退化路径：权威接口不可用时，只能靠地址里有没有 cid 判断 ----
   const matched = clean.filter((t) => subtitleUrlMatchesCid(t.subtitle_url, cid));
 
   if (matched.length) {

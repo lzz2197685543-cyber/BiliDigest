@@ -2614,6 +2614,9 @@ async function loadSubtitle(url, force = false) {
     if (state.expanded) els.panel.classList.remove("hidden");
   } else {
     setPill(d.reason === "no-subtitle" ? "无字幕" : "不可用", true);
+    // 底栏不能停在「加载中」：请求早已结束，只是没有字幕可显示。
+    // 用中性灰（不带修饰类）而不是红色 —— 没字幕是常态，不是故障。
+    setFtState("", d.reason === "no-subtitle" ? "无字幕" : "不可用");
     renderFailure();
   }
 }
