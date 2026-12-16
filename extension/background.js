@@ -456,6 +456,145 @@ async function runAsr(url, tabId) {
   if (key) await chrome.storage.local.set({ [key]: { ts: Date.now(), data } });
   return data;
 }
+
+// ---------------------------------------------------------------------------
+// DeepSeek 登录态
+//
+// token 存在 chat.deepseek.com 的 localStorage.userToken 里。
+// worker 读不到别的域的 localStorage，所以有两种取法：
+//   1. 用 chrome.scripting 往 chat.deepseek.com 的标签页里注入函数读取（MAIN world）
+//   2. 用户在设置页手动粘贴
+// 拿到后缓存在 chrome.storage.local，失效时再走一次流程。
+// ---------------------------------------------------------------------------
+
+const DS_ORIGIN = "https://chat.deepseek.com";
+
+async function findDeepSeekTab() {
+  const tabs = await chrome.tabs.query({ url: DS_ORIGIN + "/*" });
+  return tabs.length ? tabs[0] : null;
+}
+
+/** 往 chat.deepseek.com 标签页注入脚本读 localStorage（必须 MAIN world） */
+async function readTokenFromTab(tabId) {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN", // localStorage 属于页面，同源才能读
+      func: () => {
+        const out = { token: null, key: null, user: null };
+        try {
+          const bag = ["userToken"];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && /token/i.test(k) && !bag.includes(k)) bag.push(k);
+          }
+          for (const k of bag) {
+            const raw = localStorage.getItem(k);
+            if (!raw) continue;
+            let v = raw;
+            try {
+              const j = JSON.parse(raw);
+              if (j && typeof j === "object") v = j.value || j.token || v;
+            } catch {}
+            if (typeof v === "string" && v.trim()) {
+              out.token = v;
+              out.key = k;
+              break;
+            }
+          }
+        } catch {}
+        try {
+          const raw = localStorage.getItem("__appKit_userInfo");
+          if (raw) {
+            const j = JSON.parse(raw);
+            out.user = j && j.value ? j.value : j;
+          }
+        } catch {}
+        return out;
+      },
+    });
+    return results?.[0]?.result || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 校验 token 是否真的可用（只读接口） */
+async function verifyDeepSeekToken(token) {
+  try {
+    const res = await fetch(DS_ORIGIN + "/api/v0/users/current", {
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "*/*",
+        "x-client-platform": "web",
+        "x-client-version": "1.0.0",
+      },
+    });
+    const body = await res.json();
+    return {
+      ok: body.code === 0 && !!body.data,
+      code: body.code,
+      msg: body.msg,
+      data: body.data || null,
+    };
+  } catch (e) {
+    return { ok: false, msg: String(e && e.message) };
+  }
+}
+
+/**
+ * 同步 DeepSeek 登录态。
+ * @param {boolean} openLogin 未登录时是否自动打开登录页
+ */
+async function syncDeepSeek(openLogin = false) {
+  const tab = await findDeepSeekTab();
+
+  if (tab) {
+    const info = await readTokenFromTab(tab.id);
+    if (info && info.token) {
+      const auth = {
+        token: info.token,
+        user: info.user || null,
+        syncedAt: Date.now(),
+        jwt: decodeJwtPayload(info.token),
+      };
+      await chrome.storage.local.set({ ds_auth: auth });
+      return { ok: true, auth };
+    }
+  }
+
+  if (openLogin) {
+    const url = DS_ORIGIN + "/sign_in";
+    if (tab) {
+      await chrome.tabs.update(tab.id, { url, active: true });
+      return { ok: false, reason: "opened", tabId: tab.id, msg: "已跳转到登录页" };
+    }
+    const created = await chrome.tabs.create({ url, active: true });
+    return { ok: false, reason: "opened", tabId: created.id, msg: "已打开登录页" };
+  }
+
+  return {
+    ok: false,
+    reason: tab ? "no_token" : "no_tab",
+    msg: tab ? "页面里没有找到登录 token" : "没有打开 chat.deepseek.com",
+  };
+}
+
+async function getDeepSeekAuth() {
+  const { ds_auth } = await chrome.storage.local.get("ds_auth");
+  if (ds_auth && isTokenUsable(ds_auth.token)) {
+    // 顺手验一次，避免拿到过期 token 还以为有效
+    const v = await verifyDeepSeekToken(ds_auth.token);
+    if (v.ok) {
+      return { ...ds_auth, verified: true, user: v.data || ds_auth.user };
+    }
+  }
+  // 尝试从标签页里救一次
+  const r = await syncDeepSeek(false);
+  return r.ok ? r.auth : null;
+}
+
+// ---------------------------------------------------------------------------
 // 消息路由
 // ---------------------------------------------------------------------------
 
