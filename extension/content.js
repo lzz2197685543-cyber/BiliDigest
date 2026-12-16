@@ -479,6 +479,26 @@ const CSS = `
   color: #fff;
 }
 .closebtn:active { background: rgba(255,255,255,.22); color: #fff; }
+
+/* 设置键：和关闭键同款圆形按钮，放在它左边 */
+.gearbtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.18);
+  background: rgba(255,255,255,.06);
+  color: rgba(255,255,255,.85);
+  display: grid;
+  place-items: center;
+  margin-right: 6px;
+}
+.gearbtn svg { width: 14px; height: 14px; }
+.gearbtn:hover {
+  background: rgba(255,255,255,.14);
+  border-color: rgba(255,255,255,.3);
+  color: #fff;
+}
+.gearbtn:active { background: rgba(255,255,255,.22); }
 /* 窄屏：面板更窄，工具栏按钮收紧，仍然不压标题 */
 @media (max-width: 520px) {
   .wrap {
@@ -1453,6 +1473,24 @@ const CSS = `
   margin-bottom: 7px;
 }
 .state .err { color: #dc2626; }
+.state .dim {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--mute);
+  font-size: 12px;
+}
+/* 语音转写的进度区：状态行 + 一组动的进度条 */
+.asr-note {
+  margin-top: 10px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.asr-hint {
+  margin-top: 6px;
+  color: var(--mute);
+  font-size: 11.5px;
+}
 .state code {
   background: var(--bg-3);
   padding: 1.5px 5px;
@@ -1772,6 +1810,13 @@ function build() {
         <span class="t">BiliDigest<span class="ai-badge">AI</span></span>
         <span class="sp"></span>
         <span class="meta"></span>
+        <button class="iconbtn gearbtn" data-act="openOptions" title="设置（API Key / 登录态）" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>
+          </svg>
+        </button>
         <button class="iconbtn closebtn" data-act="collapse" title="收起面板" aria-label="收起面板">✕</button>
       </div>
 
@@ -2082,6 +2127,7 @@ function onPanelClick(e) {
     else if (act === "copy") copyAll();
     else if (act === "export-txt") exportTxt();
     else if (act === "retry") loadSubtitle(state.url, true);
+    else if (act === "asr") startAsr();
     else if (act === "do-sum") generateSummary();
     else if (act === "copy-sum") copySummary();
     else if (act === "copy-msg") copyMsg(actEl);
@@ -2492,8 +2538,14 @@ function setPill(text, dim = false, loading = false) {
 
 function renderCues() {
   const d = state.data;
-  if (!d || !d.ok) {
+  if (!d) {
     els.body.innerHTML = "";
+    return;
+  }
+  // 失败态不要清空：展开面板、切回字幕页都会走到这里，
+  // 清掉就等于把错误说明和「语音转文字」按钮一起抹了。
+  if (!d.ok) {
+    renderFailure();
     return;
   }
   const kw = state.keyword.toLowerCase();
@@ -2601,13 +2653,15 @@ async function loadSubtitle(url, force = false) {
 
   if (d.ok) {
     const isAi = String(d.track?.lan || "").includes("ai") || d.track?.ai_type === 1;
+    // 语音转写的结果也走这条成功路径，来源要单独标，不能混进「UP主字幕」
+    const isAsr = d.source === "asr" || d.track?.lan === "asr";
     // 胶囊上只显示「字幕」，不显示条数：
     // cues 是字幕分段条数（69 条），并不是「69 个字」或「69 句」，容易被误解。
     // 真实信息放在面板头部（总时长/分P）和底部标签（来源）里。
     setPill("字幕", false);
     els.meta.textContent = `${fmtClock(d.page.duration)} · P${d.page.index}`;
-    els.srcTag.textContent = isAi ? "B站 AI 字幕" : "UP主字幕";
-    els.srcTag.className = "ft-mid " + (isAi ? "ai" : "ok");
+    els.srcTag.textContent = isAsr ? "语音转写" : isAi ? "B站 AI 字幕" : "UP主字幕";
+    els.srcTag.className = "ft-mid " + (isAsr || isAi ? "ai" : "ok");
     els.footNote.textContent = r.data.fromCache ? "缓存" : "已加载";
     setFtState("ok", "已连接");
     renderCues();
@@ -2627,7 +2681,10 @@ function renderFailure() {
   const noLogin = login && !login.loggedIn;
 
   if (d.reason === "no-subtitle") {
-    const actions = [{ act: "retry", label: "重新检查", primary: true }];
+    const actions = [
+      { act: "retry", label: "重新检查", primary: true },
+      { act: "asr", label: "语音转文字" },
+    ];
 
     let title, detail;
     if (noLogin) {
@@ -2645,7 +2702,10 @@ function renderFailure() {
       }
     } else {
       title = "该视频没有可用字幕";
-      detail = "B站没有为这个视频生成字幕。<br/>没有字幕就无法做总结和问答。";
+      detail =
+        "B站没有为这个分P 提供字幕轨。<br/>" +
+        "可以点「语音转文字」：在页面里下载这段音频，送去识别后生成字幕。<br/>" +
+        "<span class=\"dim\">音频只在内存中停留，转写完成即丢弃，不会写盘或留存。</span>";
     }
     renderStatusPanel({ title, detail, actions });
   } else {
@@ -3522,6 +3582,189 @@ function appendMsg(role, text, fileNames = []) {
   els.chatBody.appendChild(div);
   els.chatBody.scrollTop = els.chatBody.scrollHeight;
   return div;
+}
+
+/* ---------------- 语音转写 ---------------- */
+
+// 页面 MAIN world 下载并解码完音频后会 postMessage 出来。
+//
+// 这里必须切片转发：chrome.runtime.sendMessage 走 JSON 序列化，
+// ArrayBuffer 直接发过去会变成 {}，所以每 30 秒切一片、转 base64 再发。
+const ASR_CHUNK_SAMPLES = 16000 * 30;
+
+function int16ToBase64(arr) {
+  const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+  let bin = "";
+  const STEP = 0x8000;
+  for (let i = 0; i < bytes.length; i += STEP) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
+  }
+  return btoa(bin);
+}
+
+/** 带确认的消息发送：拿到 lastError 才能知道后台有没有收下 */
+function asrSend(msg) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.runtime.sendMessage(msg, (resp) => {
+        const err = chrome.runtime.lastError;
+        if (err) reject(new Error(err.message));
+        else resolve(resp);
+      });
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+window.addEventListener("message", async (e) => {
+  if (e.source !== window) return;
+  const d = e.data;
+  if (!d || d.__bdAsr !== true) return;
+
+  try {
+  if (d.error) {
+    chrome.runtime.sendMessage({ type: "ASR_EVENT", token: d.token, error: d.error });
+    return;
+  }
+  if (d.stage !== "decoded" || !d.pcm) {
+    chrome.runtime.sendMessage({
+      type: "ASR_EVENT",
+      token: d.token,
+      stage: d.stage,
+      bytes: d.bytes,
+      duration: d.duration,
+    });
+    return;
+  }
+
+    const pcm = new Int16Array(d.pcm);
+    const total = Math.ceil(pcm.length / ASR_CHUNK_SAMPLES);
+    await asrSend({ type: "ASR_META", token: d.token, total });
+    setAsrNote(`已解码 ${Math.round((d.duration || pcm.length / 16000))} 秒，正在逐段转写…`);
+
+    // 逐片发送并等后台确认：一片 1.28MB，一次性全推过去后台接不住
+    for (let i = 0; i < total; i++) {
+      const slice = pcm.subarray(i * ASR_CHUNK_SAMPLES, (i + 1) * ASR_CHUNK_SAMPLES);
+      const b64 = int16ToBase64(slice);
+      await asrSend({ type: "ASR_CHUNK", token: d.token, idx: i, b64 });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } catch (err) {
+    chrome.runtime.sendMessage({ type: "ASR_EVENT", token: d.token, error: String((err && err.message) || err) });
+  }
+});
+
+// 后台推回来的阶段/进度/结果
+chrome.runtime.onMessage.addListener((m) => {
+  if (!m) return;
+  // 结果只认当前这个视频：转写期间用户可能已经切走了
+  if (m.url && state.url && m.url !== state.url) return;
+  if (m.type === "ASR_STAGE") {
+    if (m.stage === "downloaded") setAsrNote(`音频已下载 ${(m.bytes / 1048576).toFixed(1)} MB，正在解码…`);
+    else if (m.stage === "decoded") setAsrNote(`已解码 ${Math.round(m.duration)} 秒，开始逐段转写…`);
+    else if (m.stage === "transcribing") setAsrNote(`转写中 ${m.done}/${m.total} 段`);
+    return;
+  }
+  if (m.type === "ASR_DONE") {
+    asrBusy = false;
+    applyAsrData(m.data);
+    return;
+  }
+  if (m.type === "ASR_FAIL") {
+    asrBusy = false;
+    failAsr(m.error);
+  }
+});
+
+function failAsr(error) {
+  renderStatusPanel({
+    title: "语音转文字失败",
+    detail: escapeHtml(error || "未知原因"),
+    err: true,
+    actions: [
+      { act: "asr", label: "重试", primary: true },
+      { act: "openOptions", label: "设置" },
+    ],
+  });
+  setPill("转写失败", true);
+  setFtState("bad", "转写失败");
+}
+
+let asrBusy = false;
+
+function setAsrNote(text) {
+  const box = shadow.querySelector(".asr-note");
+  if (box) box.textContent = text;
+  setFtState("loading", "转写中");
+}
+
+async function startAsr() {
+  if (asrBusy) return;
+
+  const { asrCfg } = await chrome.storage.local.get("asrCfg");
+  if (!asrCfg || !asrCfg.key) {
+    renderStatusPanel({
+      title: "还没有配置语音转文字",
+      detail:
+        "这个功能需要一个 ASR API Key。<br/>" +
+        "点「去设置」→「语音转文字」，填好 Key 和接口地址即可。",
+      actions: [
+        { act: "openOptions", label: "去设置", primary: true },
+        { act: "retry", label: "重新检查" },
+      ],
+    });
+    return;
+  }
+
+  asrBusy = true;
+  setPill("转写中…", false, true);
+  setFtState("loading", "转写中");
+
+  // 转写期间把视频暂停：跑到结尾会触发 B站 连播，直接跳到下一个视频，
+  // 那边的 cid 跟本次转写无关，结果只能作废。
+  const video = document.querySelector("video");
+  if (video && !video.paused) {
+    try {
+      video.pause();
+      state.asrPaused = true;
+    } catch {}
+  }
+
+  els.body.innerHTML = `
+    <div class="state">
+      <div class="big">正在语音转文字</div>
+      <div class="asr-note">在页面里下载音频…</div>
+      <div class="asr-hint">音频只在内存里停留，转写完成即丢弃，不写磁盘。<br/>转写期间视频已暂停，避免连播跳到下一个视频。</div>
+    </div>`;
+
+  // 只等「已开始」的应答，结果由后台用 ASR_DONE / ASR_FAIL 推回来
+  const r = await send("ASR_RUN", { url: state.url });
+  if (!r.ok) {
+    asrBusy = false;
+    failAsr(r.error || "无法启动转写");
+    return;
+  }
+
+  // 兜底：后台若中途被杀掉，10 分钟后给个明确失败，而不是一直转圈
+  clearTimeout(startAsr.timer);
+  startAsr.timer = setTimeout(() => {
+    if (!asrBusy) return;
+    asrBusy = false;
+    failAsr("转写超时，请重试（长视频会更久）");
+  }, 10 * 60 * 1000);
+}
+
+function applyAsrData(d) {
+  state.data = d;
+  if (d.login) state.login = d.login;
+  els.meta.textContent = d.page ? `${fmtClock(d.page.duration)} · P${d.page.index}` : "";
+  els.srcTag.textContent = "语音转写";
+  els.srcTag.className = "ft-mid ai";
+  els.footNote.textContent = "已转写";
+  setPill("字幕", false);
+  setFtState("ok", "已连接");
+  renderCues();
 }
 
 /* ---------------- DeepSeek 登录 ---------------- */

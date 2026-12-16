@@ -90,6 +90,28 @@
     </div>
 
     <div class="card">
+      <h2>语音转文字（没有字幕时兜底）</h2>
+      <div id="asrBox" class="box">未配置</div>
+      <label for="asrKey" style="margin-top:14px">API Key</label>
+      <input type="password" id="asrKey" placeholder="sk-..." autocomplete="off" />
+      <label for="asrBase">接口地址（OpenAI 兼容的 /audio/transcriptions）</label>
+      <input type="text" id="asrBase" placeholder="https://api.siliconflow.cn/v1" />
+      <label for="asrModel">模型名</label>
+      <input type="text" id="asrModel" placeholder="FunAudioLLM/SenseVoiceSmall" />
+      <div class="row">
+        <button id="btnSaveAsr">保存</button>
+        <button class="ghost" id="btnTestAsr">测试 Key</button>
+        <a class="ghost" id="asrKeyLink" href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noreferrer">获取 Key ↗</a>
+      </div>
+      <div class="result" id="asrOut"></div>
+      <span class="hint">
+        B站 没有给这个分P 提供字幕轨时，字幕面板里会出现「语音转文字」按钮：
+        在视频页下载音频 → 切成 30 秒一段 → 调这里配置的接口 → 生成带时间的字幕。<br/>
+        音频只在内存里停留，转写完成即丢弃，不写磁盘；生成的字幕会进字幕缓存（30 分钟）。
+      </span>
+    </div>
+
+    <div class="card">
       <h2>字幕测试</h2>
       <label for="testUrl">B站视频链接</label>
       <input type="text" id="testUrl" placeholder="https://www.bilibili.com/video/BVxxxxxxxxxx?p=1" />

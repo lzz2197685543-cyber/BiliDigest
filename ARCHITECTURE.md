@@ -261,6 +261,37 @@ const allowed = new Set(auth.map(t => t.id));
 
 > 排查时踩过的坑：改完代码重启浏览器，Service Worker 仍执行旧源码 —— Chrome 的 `Default/Service Worker/ScriptCache` 里存着编译缓存，**只重启浏览器不会失效**，必须在 `chrome://extensions` 点一次「重新加载」。用 CDP 的 `Debugger.getScriptSource` 能直接读到正在执行的源码，比看磁盘文件可靠。
 
+#### 语音转写（无字幕兜底）
+
+B站 没收录字幕轨的分P，只能自己转写。链路是：
+
+```
+页面 MAIN world           content script              service worker
+ fetch playurl ─┐
+ fetch 音频     ├─► postMessage(PCM) ─► 切片+base64 ─► 拼回 PCM ─► 分段调 ASR ─► cues
+ decode 16k 单声道┘
+```
+
+**音频只能在页面里下载。** CDN 校验 Referer/Origin，扩展后台直连一律 403：
+实测同一 URL 在页面内 `credentials:"omit"` 返回 200/5.6MB，后台无论带不带凭据都是 403。
+所以用 `chrome.scripting.executeScript({world:"MAIN"})` 注入页面脚本去下载，再用 `postMessage` 交给 content。
+
+**PCM 必须切片转发。** `chrome.runtime.sendMessage` 是 JSON 序列化，
+ArrayBuffer 过去会变成 `{}`（踩过）。切成 30 秒一段、每段转 base64（约 1.28MB），
+逐片发送并等后台确认——一次性推 15 片后台接不住。
+
+**为什么自己分块。** 各家的语音接口对单次时长都有限制，且多数只回纯文本、不给时间戳。
+分块天然带偏移，块内再按标点切句、按字数比例分配时间，误差通常小于 1 秒。
+
+**并发与超时。** 默认 3 路并发（15 段约 20-40 秒，串行要一分多钟）。
+单段 60 秒超时 + 一次重试：实测偶发某一段永不返回，没有超时会让整个转写永远转圈。
+单段失败只丢这一段，鉴权/额度错误（401/403/429）才整体放弃。
+
+**转写期间暂停视频。** 否则播到结尾会触发 B站 连播，直接跳到下一个视频，
+那边的 cid 与本次转写无关，结果只能作废。所以结果消息里带 `url`，content 侧不匹配就丢弃。
+
+**缓存只存字幕。** 音频全程在内存里，`runAsr` 返回后即被回收；写进缓存的只有 cues。
+
 #### 接口选择：wbi/v2 优先
 
 `x/player/wbi/v2?aid=&cid=` 和 `x/player/v2?bvid=&cid=` 返回同一个字幕文件，但：

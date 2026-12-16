@@ -14,6 +14,7 @@ import {
   setCookieHeader,
 } from "./lib/subtitle.js";
 import { DeepSeekClient, decodeJwtPayload, isTokenUsable } from "./lib/deepseek.js";
+import { transcribeAll, transcribeWav, encodeWav, ASR_DEFAULTS } from "./lib/asr.js";
 
 // 字幕缓存。
 //
@@ -264,143 +265,197 @@ async function clearSubtitleCache() {
 }
 
 // ---------------------------------------------------------------------------
-// DeepSeek 登录态
+// 语音转写：没有字幕轨时的兜底
 //
-// token 存在 chat.deepseek.com 的 localStorage.userToken 里。
-// worker 读不到别的域的 localStorage，所以有两种取法：
-//   1. 用 chrome.scripting 往 chat.deepseek.com 的标签页里注入函数读取（MAIN world）
-//   2. 用户在设置页手动粘贴
-// 拿到后缓存在 chrome.storage.local，失效时再走一次流程。
+// 音频只能在**页面上下文**里下载：CDN 校验 Referer/Origin，扩展后台直连一律 403
+// （实测：页面内 credentials:"omit" 返回 200，后台在同样条件下返回 403）。
+// 所以流程是 SW 注入一段 MAIN world 脚本，由它下载并解码成 16k 单声道 PCM，
+// 再 postMessage 回 content script、转发给 SW 去调 ASR。
 // ---------------------------------------------------------------------------
 
-const DS_ORIGIN = "https://chat.deepseek.com";
+const ASR_MAX_SEC = 30 * 60;   // 超过 30 分钟只转前 30 分钟，避免一口气上百个请求
 
-async function findDeepSeekTab() {
-  const tabs = await chrome.tabs.query({ url: DS_ORIGIN + "/*" });
-  return tabs.length ? tabs[0] : null;
+// 临时诊断：把关键节点写进 storage，SW 休眠后还能读
+async function asrDbg(step, extra) {
+  try {
+    const { __asrDbg } = await chrome.storage.local.get("__asrDbg");
+    const arr = Array.isArray(__asrDbg) ? __asrDbg : [];
+    arr.push({ t: Date.now(), step, ...(extra || {}) });
+    await chrome.storage.local.set({ __asrDbg: arr.slice(-40) });
+  } catch {}
 }
 
-/** 往 chat.deepseek.com 标签页注入脚本读 localStorage（必须 MAIN world） */
-async function readTokenFromTab(tabId) {
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId },
-      world: "MAIN", // localStorage 属于页面，同源才能读
-      func: () => {
-        const out = { token: null, key: null, user: null };
-        try {
-          const bag = ["userToken"];
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && /token/i.test(k) && !bag.includes(k)) bag.push(k);
-          }
-          for (const k of bag) {
-            const raw = localStorage.getItem(k);
-            if (!raw) continue;
-            let v = raw;
-            try {
-              const j = JSON.parse(raw);
-              if (j && typeof j === "object") v = j.value || j.token || v;
-            } catch {}
-            if (typeof v === "string" && v.trim()) {
-              out.token = v;
-              out.key = k;
-              break;
-            }
-          }
-        } catch {}
-        try {
-          const raw = localStorage.getItem("__appKit_userInfo");
-          if (raw) {
-            const j = JSON.parse(raw);
-            out.user = j && j.value ? j.value : j;
-          }
-        } catch {}
-        return out;
-      },
-    });
-    return results?.[0]?.result || null;
-  } catch {
-    return null;
-  }
-}
-
-/** 校验 token 是否真的可用（只读接口） */
-async function verifyDeepSeekToken(token) {
-  try {
-    const res = await fetch(DS_ORIGIN + "/api/v0/users/current", {
-      headers: {
-        Authorization: "Bearer " + token,
-        Accept: "*/*",
-        "x-client-platform": "web",
-        "x-client-version": "1.0.0",
-      },
-    });
-    const body = await res.json();
-    return {
-      ok: body.code === 0 && !!body.data,
-      code: body.code,
-      msg: body.msg,
-      data: body.data || null,
-    };
-  } catch (e) {
-    return { ok: false, msg: String(e && e.message) };
-  }
+async function getAsrCfg() {
+  const { asrCfg } = await chrome.storage.local.get("asrCfg");
+  return { ...ASR_DEFAULTS, ...(asrCfg || {}) };
 }
 
 /**
- * 同步 DeepSeek 登录态。
- * @param {boolean} openLogin 未登录时是否自动打开登录页
+ * 注入到页面执行的函数（会被序列化，不能引用外部变量）。
+ * 只做三件事：拿 playurl、下载音频、解码成 16kHz 单声道 Int16。
+ *
+ * 注意 postMessage **不带 transfer**：隔离世界和主世界共享 window，
+ * 但部分 Chrome 版本对跨世界 transfer 支持不一致，复制一份更稳。
  */
-async function syncDeepSeek(openLogin = false) {
-  const tab = await findDeepSeekTab();
-
-  if (tab) {
-    const info = await readTokenFromTab(tab.id);
-    if (info && info.token) {
-      const auth = {
-        token: info.token,
-        user: info.user || null,
-        syncedAt: Date.now(),
-        jwt: decodeJwtPayload(info.token),
-      };
-      await chrome.storage.local.set({ ds_auth: auth });
-      return { ok: true, auth };
+async function pageFetchAudio({ bvid, cid, token }) {
+  const post = (msg) => window.postMessage({ __bdAsr: true, token, ...msg }, "*");
+  try {
+    const u = new URL("https://api.bilibili.com/x/player/playurl");
+    u.searchParams.set("bvid", bvid);
+    u.searchParams.set("cid", String(cid));
+    u.searchParams.set("fnval", "16");
+    u.searchParams.set("fourk", "1");
+    const j = await (await fetch(u.toString(), { credentials: "include" })).json();
+    const audio = (j.data && j.data.dash && j.data.dash.audio) || [];
+    if (!audio.length) {
+      post({ error: "这个视频没有音频轨" });
+      return;
     }
-  }
-
-  if (openLogin) {
-    const url = DS_ORIGIN + "/sign_in";
-    if (tab) {
-      await chrome.tabs.update(tab.id, { url, active: true });
-      return { ok: false, reason: "opened", tabId: tab.id, msg: "已跳转到登录页" };
+    // 码率最低的那条就够 ASR 用，体积最小
+    const track = [...audio].sort((a, b) => a.bandwidth - b.bandwidth)[0];
+    const r = await fetch(track.baseUrl, { credentials: "omit" });
+    if (!r.ok) {
+      post({ error: `音频下载失败 HTTP ${r.status}` });
+      return;
     }
-    const created = await chrome.tabs.create({ url, active: true });
-    return { ok: false, reason: "opened", tabId: created.id, msg: "已打开登录页" };
-  }
+    const buf = await r.arrayBuffer();
+    post({ stage: "downloaded", bytes: buf.byteLength });
 
-  return {
-    ok: false,
-    reason: tab ? "no_token" : "no_tab",
-    msg: tab ? "页面里没有找到登录 token" : "没有打开 chat.deepseek.com",
+    const ac = new AudioContext({ sampleRate: 16000 });
+    const ab = await ac.decodeAudioData(buf.slice(0));
+    const ch = ab.numberOfChannels;
+    const len = ab.length;
+    const chans = [];
+    for (let i = 0; i < ch; i++) chans.push(ab.getChannelData(i));
+    const out = new Int16Array(len);
+    for (let i = 0; i < len; i++) {
+      let v = 0;
+      for (let c = 0; c < ch; c++) v += chans[c][i];
+      v /= ch;
+      out[i] = Math.max(-1, Math.min(1, v)) * 32767;
+    }
+    await ac.close();
+    // 页面把 PCM 交给 content script（同一窗口内 postMessage，可承载 ArrayBuffer），
+    // 由它切成 base64 分片转发给 SW —— chrome.runtime.sendMessage 是 JSON 序列化，
+    // 直接发 ArrayBuffer 会变成 {}，这是踩过的坑。
+    post({ stage: "decoded", duration: len / 16000, pcm: out.buffer });
+  } catch (e) {
+    post({ error: String((e && e.message) || e) });
+  }
+}
+
+/** token → 一次转写会话（接收 content 转来的分片） */
+const asrSessions = new Map();
+
+function base64ToInt16(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Int16Array(bytes.buffer);
+}
+
+/**
+ * 开始一次取音频会话：注入页面脚本 + 建会话。
+ * 返回 promise，在所有分片拼齐后拿到完整 Int16Array。
+ */
+function startAudioSession(tabId, payload, onStage) {
+  const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const s = { parts: new Map(), total: 0, onStage, done: false };
+  s.promise = new Promise((resolve, reject) => {
+    s.resolve = resolve;
+    s.reject = reject;
+  });
+  s.timer = setTimeout(() => {
+    if (s.done) return;
+    s.done = true;
+    asrSessions.delete(token);
+    s.reject(new Error("等待页面音频超时"));
+  }, 240000);
+  asrSessions.set(token, s);
+
+  chrome.scripting
+    .executeScript({ target: { tabId }, world: "MAIN", func: pageFetchAudio, args: [{ ...payload, token }] })
+    .catch((e) => {
+      if (s.done) return;
+      s.done = true;
+      clearTimeout(s.timer);
+      asrSessions.delete(token);
+      s.reject(e);
+    });
+
+  return s.promise;
+}
+
+function asrAssemble(s) {
+  if (s.done) return;
+  // 必须先把「分片是否到齐」判断完，再标记完成并清超时。
+  // 之前是先置 done 再检查缺片，结果 META 先到、分片还没到时会话就被判死，
+  // 超时也被清掉，Promise 永远不 resolve —— 表现就是一直转圈。
+  if (!s.total || s.parts.size < s.total) return;
+  s.done = true;
+  clearTimeout(s.timer);
+  const chunks = [];
+  let len = 0;
+  for (let i = 0; i < s.total; i++) {
+    const part = s.parts.get(i);
+    if (!part) return;
+    chunks.push(part);
+    len += part.length;
+  }
+  const out = new Int16Array(len);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  s.resolve(out);
+}
+
+/**
+ * 跑一次完整转写：取音频 → 分段调 ASR → 拼成字幕 → 写缓存。
+ * 音频全程只在内存中，函数返回后即被回收；缓存里只有 cues。
+ */
+async function runAsr(url, tabId) {
+  if (!tabId) throw new Error("找不到当前标签页，请刷新页面重试");
+  const cfg = await getAsrCfg();
+  if (!cfg.key) throw new Error("还没有配置语音转写的 API Key，请到设置页填写");
+
+  const { bvid, aid, page: pageIdx } = parseVideoUrl(url);
+  const info = await fetchVideoInfo(bvid, aid);
+  const target = info.pages.find((p) => p.index === pageIdx) || info.pages[0];
+  if (!target) throw new Error("没有找到分P信息");
+
+  const onStage = (stage, extra) => {
+    chrome.tabs.sendMessage(tabId, { type: "ASR_STAGE", url, stage, ...extra }).catch(() => {});
   };
-}
 
-async function getDeepSeekAuth() {
-  const { ds_auth } = await chrome.storage.local.get("ds_auth");
-  if (ds_auth && isTokenUsable(ds_auth.token)) {
-    // 顺手验一次，避免拿到过期 token 还以为有效
-    const v = await verifyDeepSeekToken(ds_auth.token);
-    if (v.ok) {
-      return { ...ds_auth, verified: true, user: v.data || ds_auth.user };
-    }
-  }
-  // 尝试从标签页里救一次
-  const r = await syncDeepSeek(false);
-  return r.ok ? r.auth : null;
-}
+  const pcmAll = await startAudioSession(tabId, { bvid: info.bvid || bvid, cid: target.cid }, onStage);
+  if (!pcmAll.length) throw new Error("音频解码结果为空");
 
-// ---------------------------------------------------------------------------
+  const rate = cfg.sampleRate || ASR_DEFAULTS.sampleRate;
+  let pcm = pcmAll;
+  const maxSamples = ASR_MAX_SEC * rate;
+  if (pcm.length > maxSamples) pcm = pcm.subarray(0, maxSamples);
+
+  const cues = await transcribeAll(pcm, cfg, (done, total) => {
+    onStage("transcribing", { done, total });
+  });
+  if (!cues.length) throw new Error("转写结果为空，可能是音频里没有人声");
+
+  const data = {
+    ok: true,
+    source: "asr",
+    track: { lan: "asr", lan_doc: "语音转写", ai_type: 0 },
+    cues,
+    page: { index: target.index, cid: target.cid, part: target.part, duration: target.duration },
+    info: { bvid: info.bvid || bvid, title: info.title, owner: info.owner },
+    login: await checkLogin(),
+  };
+
+  const key = cacheKey(url);
+  if (key) await chrome.storage.local.set({ [key]: { ts: Date.now(), data } });
+  return data;
+}
 // 消息路由
 // ---------------------------------------------------------------------------
 
@@ -411,6 +466,88 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "SUBTITLES": {
           const data = await getSubtitlesCached(msg.url, Boolean(msg.force));
           sendResponse({ ok: true, data });
+          return;
+        }
+        case "ASR_RUN": {
+          // 转写要跑几分钟，不能占着消息通道等结果 —— Chrome 会在通道超时后
+          // 报「channel closed before a response was received」。
+          // 这里立刻应答，进度和结果都用 tabs.sendMessage 主动推回去。
+          const tabId = sender.tab && sender.tab.id;
+          const url = msg.url;
+          asrDbg("run", { tabId: tabId || null, url: String(url).slice(-30) });
+          sendResponse({ ok: true, data: { started: true } });
+          (async () => {
+            try {
+              const data = await runAsr(url, tabId);
+              asrDbg("done", { cues: data.cues.length });
+              chrome.tabs.sendMessage(tabId, { type: "ASR_DONE", url, data }).catch(() => {});
+            } catch (e) {
+              asrDbg("fail", { msg: String((e && e.message) || e) });
+              chrome.tabs
+                .sendMessage(tabId, { type: "ASR_FAIL", url, error: String((e && e.message) || e) })
+                .catch(() => {});
+            }
+          })();
+          return;
+        }
+        case "ASR_EVENT": {
+          // 页面里的阶段/错误事件，按 token 接回对应会话
+          const s = asrSessions.get(msg.token);
+          if (s) {
+            if (msg.error) {
+              if (!s.done) {
+                s.done = true;
+                clearTimeout(s.timer);
+                asrSessions.delete(msg.token);
+                s.reject(new Error(msg.error));
+              }
+            } else {
+              s.onStage?.(msg.stage, { bytes: msg.bytes, duration: msg.duration });
+            }
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+        case "ASR_META": {
+          const s = asrSessions.get(msg.token);
+          if (s) {
+            s.total = Number(msg.total) || 0;
+            if (s.total <= 0) {
+              s.done = true;
+              clearTimeout(s.timer);
+              asrSessions.delete(msg.token);
+              s.reject(new Error("音频解码结果为空"));
+            } else {
+              asrAssemble(s);
+            }
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+        case "ASR_CHUNK": {
+          const s = asrSessions.get(msg.token);
+          if (!s) {
+            // 会话丢了（比如 worker 中途重启），让 content 立刻停下而不是一直等
+            sendResponse({ ok: false, error: "转写会话已失效，请重试" });
+            return;
+          }
+          if (!s.done) {
+            s.parts.set(Number(msg.idx) || 0, base64ToInt16(msg.b64 || ""));
+            if (s.total && s.parts.size >= s.total) asrAssemble(s);
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+        case "ASR_TEST": {
+          // 用 1 秒静音探一次接口，只验证 Key 和地址是否可用
+          const cfg = await getAsrCfg();
+          if (!cfg.key) {
+            sendResponse({ ok: false, error: "还没有填写 API Key" });
+            return;
+          }
+          const wav = encodeWav(new Int16Array(16000), 16000);
+          const text = await transcribeWav(wav, cfg);
+          sendResponse({ ok: true, data: { text } });
           return;
         }
         case "CLEAR_SUB_CACHE": {

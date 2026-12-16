@@ -7,18 +7,31 @@
     "storage",
     "scripting",
     "tabs",
-    "cookies"
+    "cookies",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "https://www.bilibili.com/*",
     "https://api.bilibili.com/*",
     "https://aisubtitle.hdslb.com/*",
     "https://*.hdslb.com/*",
+    "https://*.bilivideo.com/*",
+    "https://*.bilivideo.cn/*",
     "https://chat.deepseek.com/*"
   ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
+  },
+
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "referer",
+        "enabled": true,
+        "path": "rules/referer.json"
+      }
+    ]
   },
   "content_scripts": [
     {

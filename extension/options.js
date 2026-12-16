@@ -103,6 +103,42 @@ async function refreshCache() {
   $("cacheBox").textContent = `已缓存 ${n} 个视频的字幕`;
 }
 
+/* ---------------- 语音转文字 ---------------- */
+
+const ASR_DEFAULT_BASE = "https://api.siliconflow.cn/v1";
+const ASR_DEFAULT_MODEL = "FunAudioLLM/SenseVoiceSmall";
+
+async function refreshAsr() {
+  const { asrCfg } = await chrome.storage.local.get("asrCfg");
+  const cfg = asrCfg || {};
+  $("asrKey").value = cfg.key || "";
+  $("asrBase").value = cfg.base || ASR_DEFAULT_BASE;
+  $("asrModel").value = cfg.model || ASR_DEFAULT_MODEL;
+  $("asrBox").textContent = cfg.key
+    ? `已配置：${cfg.base || ASR_DEFAULT_BASE} / ${cfg.model || ASR_DEFAULT_MODEL}`
+    : "未配置。没有填 Key 时，无字幕的视频不会出现「语音转文字」按钮。";
+}
+
+async function saveAsr() {
+  const cfg = {
+    key: ($("asrKey").value || "").trim(),
+    base: ($("asrBase").value || "").trim() || ASR_DEFAULT_BASE,
+    model: ($("asrModel").value || "").trim() || ASR_DEFAULT_MODEL,
+  };
+  await chrome.storage.local.set({ asrCfg: cfg });
+  $("asrOut").textContent = cfg.key ? "已保存" : "已保存（Key 为空，功能处于关闭状态）";
+  await refreshAsr();
+}
+
+async function testAsr() {
+  $("asrOut").textContent = "测试中…";
+  await saveAsr();
+  const r = await send("ASR_TEST");
+  $("asrOut").textContent = r.ok
+    ? `连通正常，返回：${JSON.stringify(r.data && r.data.text).slice(0, 60)}`
+    : `失败：${r.error || "未知错误"}`;
+}
+
 /* ---------------- 初始化 ---------------- */
 
 async function init() {
@@ -113,6 +149,10 @@ async function init() {
 
   $("btnSyncDs").addEventListener("click", syncDs);
   $("btnRecheckDs").addEventListener("click", recheckDs);
+
+  $("btnSaveAsr").addEventListener("click", saveAsr);
+  $("btnTestAsr").addEventListener("click", testAsr);
+  await refreshAsr();
 
   $("btnSetToken").addEventListener("click", async () => {
     const tok = ($("dsToken").value || "").trim();
