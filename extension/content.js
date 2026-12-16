@@ -2065,6 +2065,7 @@ function renderChatPane() {
   for (const t of s.turns) {
     const el = appendMsg(t.role === "user" ? "user" : "ai", t.text, t.files || []);
     if (t.role === "ai" && t.thinking) {
+      el.dataset.md = t.text || "";
       el.innerHTML = renderAiBubble(t.thinking, t.text, null, true);
     }
   }
@@ -2865,43 +2866,30 @@ async function copyAll() {
 // ---------------------------------------------------------------------------
 
 /**
- * 总结用的系统提示词（固定）。
+ * 提示词：默认值在 lib/prompts.js，用户可在设置页覆盖。
  *
- * 设计要点：
- *  - 明确「你是助手不是复读机」，避免直接把字幕原样吐回来
- *  - 输出结构固定，保证每次格式一致，方便一眼扫读
- *  - 要求引用时间戳，这样点击能回到原文（配合我们已有的 seek）
- *  - 明确禁止编造字幕里没有的信息
+ * content script 不是 ESM，import 不了那个模块，所以启动时向后台要一次生效值；
+ * 下面这份兜底只在「页面刚加载、设置还没拉回来」的极短窗口里才会用到。
  */
-const SUMMARY_SYSTEM_PROMPT = `你是一个专业的视频内容总结助手。用户会给你一份B站视频的完整字幕文本（可能没有标点、有错别字、有口语重复）。
+let PROMPTS = {
+  summarySystem: "你是一个视频内容总结助手。只依据字幕内容输出 Markdown 总结，不要编造。",
+  chatSystem: "你是一个视频内容问答助手。只依据字幕回答，字幕里没有就说「视频里没有提到这一点」。",
+  chatUserTemplate: "以下是视频字幕，作为回答依据：\n\n{{subtitle}}\n\n---\n\n我的问题：{{question}}",
+};
 
-请严格按以下结构输出总结，使用 Markdown：
+async function loadPrompts() {
+  try {
+    const r = await send("PROMPTS_GET");
+    if (r && r.ok && r.data && r.data.effective) PROMPTS = r.data.effective;
+  } catch {}
+}
 
-## 一句话概括
-用一句话说清这个视频讲了什么（不超过40字）。
-
-## 核心要点
-用 3-6 条要点列出视频的主要内容，每条以 "- " 开头。每条要点后标注对应的字幕时间戳，格式如 [02:15]。
-
-## 关键概念
-列出视频中出现的专业术语或关键名词，每个用一句话解释（如果视频没有专业术语，写「无」）。
-
-## 适合谁看
-一句话说明这个视频适合什么人群。
-
-要求：
-1. 只依据字幕内容，绝对不要编造字幕里没提到的信息。
-2. 如果字幕内容明显不完整或质量很差，在开头明确说明「字幕质量有限，以下总结可能不准确」。
-3. 语言简洁，不要重复视频原话，要提炼。`;
-
-/** 聊天用的系统提示词（固定） */
-const CHAT_SYSTEM_PROMPT = `你是一个视频内容问答助手。用户正在观看一个B站视频，你可以看到该视频的完整字幕文本。
-
-规则：
-1. 只依据提供的字幕内容回答。如果用户问的内容字幕里没有，直接说「视频里没有提到这一点」，不要猜测或编造。
-2. 回答简洁直接，一般不超过 150 字。
-3. 如果字幕里提到了相关的时间点，请标注时间戳，格式如 [02:15]。
-4. 用中文回答。`;
+/** 填充 {{var}}；未知占位符原样保留，写错了能一眼看出来 */
+function fillPrompt(tpl, vars) {
+  return String(tpl || "").replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) =>
+    vars && vars[k] != null ? String(vars[k]) : m
+  );
+}
 
 /** 把字幕压成给模型的上下文。带时间戳，让模型能引用。 */
 function buildTranscriptContext() {
@@ -3225,7 +3213,7 @@ async function generateSummary() {
       prompt: truncated
         ? `${transcript}\n\n（注意：字幕过长已截断，以上是不完整内容）`
         : transcript,
-      systemPrompt: SUMMARY_SYSTEM_PROMPT,
+      systemPrompt: PROMPTS.summarySystem,
       thinking: think,
     },
     {
@@ -3275,10 +3263,19 @@ async function copyMsg(btn) {
   const bubble = box?.querySelector(".bubble");
   if (!bubble) return;
 
-  // 思考过程不该进剪贴板。折叠状态下 <summary> 的文字仍然可见，
-  // 直接取 innerText 会把「思考过程」四个字带进去，所以克隆一份剔掉再取。
-  // 克隆体必须挂到文档里量，否则 innerText 会退化成 textContent，
-  // 列表项之间不会换行。
+  // 优先复制原始 Markdown：用户多半要拿去别处继续用，
+  // 纯文本会丢掉标题、列表、代码块这些结构。
+  const md = box?.dataset?.md;
+  if (md && md.trim()) {
+    await copyText(md.trim());
+    flashLabel(btn, "已复制");
+    return;
+  }
+
+  // 没有 Markdown（旧消息）才退回：从渲染结果里抠纯文本。
+  // 思考过程不该进剪贴板——折叠时 <summary> 的文字仍可见，
+  // 直接取 innerText 会带上「思考过程」，所以克隆一份剔掉再取。
+  // 克隆体必须挂到文档里量，否则 innerText 会退化成 textContent，列表项之间不换行。
   const clone = bubble.cloneNode(true);
   clone.querySelectorAll(".think-box, .think-body").forEach((n) => n.remove());
   clone.style.cssText = "position:absolute;left:-9999px;top:0;white-space:normal";
@@ -3408,8 +3405,14 @@ async function sendChatInner(text) {
 
     if (isFirstTurn) {
       // 首轮：系统提示词 + 字幕 + 问题
-      systemPrompt = CHAT_SYSTEM_PROMPT;
-      prompt = `以下是视频字幕，作为回答依据：\n\n${ctx}\n\n---\n\n我的问题：${text}`;
+      systemPrompt = PROMPTS.chatSystem;
+      prompt = fillPrompt(PROMPTS.chatUserTemplate, {
+      subtitle: ctx,
+      question: text,
+      title: state.data?.info?.title || document.title,
+      owner: state.data?.info?.owner || "",
+      duration: fmtClock(state.data?.page?.duration || 0),
+    });
     } else {
       // 后续轮次：字幕已经在会话上下文里，只发问题。
       // 但会话是 DeepSeek 服务端保存的，它确实"记得"首轮给过的字幕。
@@ -3463,7 +3466,8 @@ async function sendChatInner(text) {
         const text2 = m.text || S.buffer;
         const think2 = m.thinking || S.thinking;
         S.turns.push({ role: "ai", text: text2, thinking: think2 });
-        aiEl.innerHTML = renderAiBubble(think2, text2, null, true);
+        aiEl.dataset.md = text2 || "";
+    aiEl.innerHTML = renderAiBubble(think2, text2, null, true);
 
         S.history.push({ role: "assistant", content: text2 });
         S.parentMessageId = m.messageId || null;
@@ -3533,6 +3537,7 @@ function renderAiBubble(thinking, body, upload, final) {
 
 /** 流式过程中更新 AI 气泡 */
 function updateAiBubble(aiEl, final = false) {
+  aiEl.dataset.md = cs().buffer || "";
   aiEl.innerHTML = renderAiBubble(cs().thinking, cs().buffer, aiEl.dataset.upload, final);
 }
 
@@ -3591,6 +3596,8 @@ function appendMsg(role, text, fileNames = []) {
     role === "user"
       ? `<div class="bubble">${escapeHtml(text)}${fileHtml}</div>`
       : renderAiBubble(null, text, null, true);
+  // 原始 Markdown 留一份：复制按钮要走源码，不能拿渲染后的纯文本
+  if (role !== "user") div.dataset.md = text || "";
   els.chatBody.appendChild(div);
   els.chatBody.scrollTop = els.chatBody.scrollHeight;
   return div;
@@ -3933,6 +3940,9 @@ async function syncRoute() {
 
 function init() {
   if (!isVideoPage()) return;
+
+  // 提示词可能被用户在设置页改过，启动时拉一次生效值（失败就用内置兜底）
+  loadPrompts();
 
   // 扩展重载后，旧 content script 留下的 host 元素还在页面上，
   // 但新脚本已经没有任何引用（旧脚本的闭包已销毁）。

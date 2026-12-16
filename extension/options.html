@@ -1,25 +1,52 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <title>BiliDigest 设置</title>
   <style>
+    * { box-sizing: border-box; }
     body {
-      margin: 0; padding: 28px 20px 60px;
+      margin: 0; padding: 0;
       font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
       background: #f7f8fa; color: #18191c; font-size: 14px;
     }
-    .wrap { max-width: 680px; margin: 0 auto; }
-    h1 { font-size: 19px; margin: 0 0 6px; }
-    .lead { color: #6d757a; font-size: 13px; margin-bottom: 22px; line-height: 1.7; }
+    .layout { display: flex; align-items: flex-start; max-width: 1080px; margin: 0 auto; padding: 26px 20px 70px; gap: 22px; }
+
+    /* ---------- 左侧导航 ---------- */
+    .side { width: 216px; flex: 0 0 auto; position: sticky; top: 24px; }
+    .brand { font-size: 15px; font-weight: 700; margin: 0 0 4px 10px; }
+    .brand span { color: #fb7299; font-weight: 600; font-size: 13px; margin-left: 5px; }
+    .side .sub { color: #9aa0a6; font-size: 11.5px; margin: 0 0 14px 10px; }
+    nav { display: flex; flex-direction: column; gap: 2px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 7px;
+      width: 100%; text-align: left; border: none; background: none;
+      font-family: inherit; font-size: 13.5px; color: #3b3f45;
+      padding: 9px 10px; border-radius: 8px; cursor: pointer;
+    }
+    .nav-item:hover { background: #eef0f3; }
+    .nav-item.active { background: #fff; color: #18191c; font-weight: 600; box-shadow: 0 1px 2px rgba(16,24,40,.06); }
+    .badge { font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px; letter-spacing: .2px; }
+    .badge.req { background: #fdecef; color: #c2185b; }
+    .badge.opt { background: #eef1f5; color: #6b7280; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #d1d5db; margin-left: auto; flex: 0 0 auto; }
+    .dot.ok { background: #16a34a; }
+    .dot.warn { background: #f59e0b; }
+
+    /* ---------- 右侧内容 ---------- */
+    main { flex: 1 1 auto; min-width: 0; }
+    .sec { display: none; }
+    .sec.active { display: block; }
     .card {
       background: #fff; border-radius: 12px; padding: 18px;
       box-shadow: 0 1px 3px rgba(0,0,0,.05); margin-bottom: 16px;
     }
     .card h2 { font-size: 14.5px; margin: 0 0 12px; font-weight: 600; }
+    .card h2 .badge { margin-left: 7px; vertical-align: 1px; }
+    .lead { color: #6d757a; font-size: 13px; margin-bottom: 14px; line-height: 1.7; }
     label { display: block; font-weight: 600; margin-bottom: 7px; font-size: 13.5px; }
     input[type=text], input[type=password] {
-      width: 100%; box-sizing: border-box; padding: 9px 11px;
+      width: 100%; padding: 9px 11px;
       border: 1px solid #e5e7eb; border-radius: 8px; font-size: 14px;
       font-family: inherit; outline: none;
     }
@@ -34,6 +61,12 @@
     button.ghost { background: #fff; color: #18191c; border: 1px solid #e5e7eb; }
     button.ghost:hover { background: #f3f4f6; }
     .row { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+    .row a.ghost, a.ghost {
+      display: inline-block; font-size: 13.5px; font-weight: 600; color: #18191c;
+      text-decoration: none; border: 1px solid #e5e7eb; background: #fff;
+      padding: 8px 14px; border-radius: 8px;
+    }
+    a.ghost:hover { background: #f3f4f6; }
     .result { margin-top: 12px; font-size: 13px; line-height: 1.8; }
     .ok { color: #15803d; font-weight: 600; }
     .bad { color: #b91c1c; font-weight: 600; }
@@ -45,15 +78,30 @@
     code { background: #f1f3f5; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
     .box { font-size: 13px; line-height: 1.8; }
     ol { padding-left: 20px; line-height: 1.9; color: #3b3f45; font-size: 13px; margin: 8px 0; }
+    ul { padding-left: 20px; line-height: 1.9; color: #3b3f45; font-size: 13px; }
 
-    /* 说明区：默认收起，展开后逐条读 */
+    /* 快速开始的步骤条 */
+    .steps { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 0; }
+    .step {
+      display: flex; gap: 11px; align-items: flex-start;
+      padding: 12px 13px; border: 1px solid #eef0f3; border-radius: 10px;
+    }
+    .step .n {
+      width: 22px; height: 22px; flex: 0 0 auto; border-radius: 50%;
+      background: #fb7299; color: #fff; font-size: 12px; font-weight: 700;
+      display: grid; place-items: center;
+    }
+    .step.done .n { background: #16a34a; }
+    .step .t { font-weight: 600; font-size: 13.5px; }
+    .step .d { color: #6d757a; font-size: 12.5px; line-height: 1.65; margin-top: 3px; }
+    .step .act { margin-left: auto; flex: 0 0 auto; }
+    .step .act button { padding: 6px 12px; font-size: 12.5px; }
+
+    /* 说明区 */
     .help { margin-top: 16px; font-size: 12.5px; line-height: 1.75; color: #3b3f45; }
     .help details { border-top: 1px solid #f1f3f5; padding: 9px 0 4px; }
     .help details:first-of-type { border-top: 1px solid #eef0f3; }
-    .help summary {
-      cursor: pointer; font-weight: 600; color: #18191c; font-size: 13px;
-      list-style: none; padding: 2px 0;
-    }
+    .help summary { cursor: pointer; font-weight: 600; color: #18191c; font-size: 13px; list-style: none; padding: 2px 0; }
     .help summary::-webkit-details-marker { display: none; }
     .help summary::before { content: "▸ "; color: #9aa0a6; }
     .help details[open] summary::before { content: "▾ "; }
@@ -61,139 +109,318 @@
     .help li { margin: 4px 0; }
     .help p { margin: 7px 0 0; }
     .help .free { color: #15803d; font-weight: 600; }
+
+    textarea {
+      width: 100%; padding: 10px 11px;
+      border: 1px solid #e5e7eb; border-radius: 8px; font-size: 13px;
+      font-family: ui-monospace, Menlo, Consolas, monospace; line-height: 1.7;
+      outline: none; resize: vertical; min-height: 96px;
+    }
+    textarea:focus { border-color: #fb7299; }
+    .prompt-item { margin-bottom: 16px; }
+    .prompt-item .vars { color: #6d757a; font-size: 12px; font-weight: 400; margin-left: 6px; }
+
+    /* 使用说明里的问答 */
+    .qa { margin: 0; }
+    .qa dt { font-weight: 600; font-size: 13px; margin-top: 14px; }
+    .qa dd { margin: 4px 0 0; color: #3b3f45; font-size: 12.5px; line-height: 1.75; }
+
+    @media (max-width: 760px) {
+      .layout { flex-direction: column; padding: 18px 14px 60px; }
+      .side { width: 100%; position: static; }
+      nav { flex-direction: row; overflow-x: auto; gap: 6px; }
+      .nav-item { white-space: nowrap; }
+      .dot { display: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>BiliDigest 设置</h1>
-    <div class="lead">
-      纯浏览器扩展，<b>不需要任何本地服务或 Python 环境</b>。<br/>
-      字幕来自 B 站接口，总结与聊天使用 DeepSeek。
-    </div>
+  <div class="layout">
+    <aside class="side">
+      <div class="brand">BiliDigest<span>设置</span></div>
+      <div class="sub">纯浏览器扩展，无需本地服务</div>
+      <nav id="nav">
+        <button class="nav-item active" data-sec="start">快速开始</button>
+        <button class="nav-item" data-sec="bili">B站登录<span class="badge req">必做</span><i class="dot" data-dot="bili"></i></button>
+        <button class="nav-item" data-sec="ds">DeepSeek 登录<span class="badge req">必做</span><i class="dot" data-dot="ds"></i></button>
+        <button class="nav-item" data-sec="asr">语音转文字<span class="badge opt">可选</span><i class="dot" data-dot="asr"></i></button>
+        <button class="nav-item" data-sec="prompt">提示词<span class="badge opt">可选</span></button>
+        <button class="nav-item" data-sec="usage">使用说明</button>
+        <button class="nav-item" data-sec="tools">测试与缓存</button>
+      </nav>
+    </aside>
 
-    <div class="card">
-      <h2>B 站登录状态</h2>
-      <div id="loginBox" class="box">检测中…</div>
-      <div class="row">
-        <button id="btnRefreshBili">刷新</button>
-        <button class="ghost" id="btnOpenBili">打开 B 站</button>
-      </div>
-      <span class="hint">
-        未登录时 B 站字幕接口会返回空数组。登录一次即可长期有效。
-      </span>
-    </div>
+    <main>
+      <!-- 快速开始 -->
+      <section class="sec active" id="sec-start">
+        <div class="card">
+          <h2>三步就能用</h2>
+          <div class="lead">下面三件事按顺序做完，插件就能正常工作。前两步是必做，第三步只在没有字幕时才需要。</div>
+          <div class="steps">
+            <div class="step" id="step-bili">
+              <div class="n">1</div>
+              <div>
+                <div class="t">登录 B站<span class="badge req" style="margin-left:7px">必做</span></div>
+                <div class="d">字幕来自 B站 接口，未登录时接口会返回空数组，插件只会显示「没有字幕」。</div>
+              </div>
+              <div class="act"><button class="ghost" data-goto="bili">去登录</button></div>
+            </div>
+            <div class="step" id="step-ds">
+              <div class="n">2</div>
+              <div>
+                <div class="t">登录 DeepSeek<span class="badge req" style="margin-left:7px">必做</span></div>
+                <div class="d">「总结」和「聊天」两个标签依赖它；只查字幕可以不配。</div>
+              </div>
+              <div class="act"><button class="ghost" data-goto="ds">去登录</button></div>
+            </div>
+            <div class="step" id="step-asr">
+              <div class="n">3</div>
+              <div>
+                <div class="t">配置语音转写<span class="badge opt" style="margin-left:7px">可选</span></div>
+                <div class="d">有些分P B站 本身没有字幕轨，可以下载音频送去识别。需要一个 ASR API Key，硅基流动新用户有赠送额度。</div>
+              </div>
+              <div class="act"><button class="ghost" data-goto="asr">去配置</button></div>
+            </div>
+          </div>
+        </div>
 
-    <div class="card">
-      <h2>DeepSeek 登录（用于 AI 总结与聊天）</h2>
-      <div id="dsBox" class="box">检测中…</div>
-      <div class="row">
-        <button id="btnSyncDs">登录 / 同步登录态</button>
-        <button class="ghost" id="btnRecheckDs">我已完成登录</button>
-        <button class="ghost" id="btnClearDs">清除登录态</button>
-      </div>
-      <span class="hint">
-        点「登录 / 同步登录态」会打开 chat.deepseek.com。
-        在那里完成登录后回到本页点「我已完成登录」，token 就会被读取并保存。<br/>
-        如果页面里有登录态但仍读不到，也可以手动粘贴 token（
-        chat.deepseek.com → F12 → Application → Local Storage → <code>userToken</code> → 取 <code>value</code>）。
-      </span>
-      <label for="dsToken" style="margin-top:16px">手动设置 token</label>
-      <input type="text" id="dsToken" placeholder="Bearer token（不含 Bearer 前缀）" />
-      <div class="row">
-        <button id="btnSetToken">校验并保存</button>
-      </div>
-      <div class="result" id="dsOut"></div>
-    </div>
+        <div class="card">
+          <h2>怎么打开插件</h2>
+          <div class="lead" style="margin-bottom:0">
+            打开任意 B站 视频页，右下角会出现一个粉色的「字幕」按钮，点它展开面板。<br/>
+            面板右上角有「⚙ 设置」，随时可以回到这个页面。
+          </div>
+        </div>
+      </section>
 
-    <div class="card">
-      <h2>语音转文字（没有字幕时兜底）</h2>
-      <div id="asrBox" class="box">未配置</div>
-      <label for="asrKey" style="margin-top:14px">API Key</label>
-      <input type="password" id="asrKey" placeholder="sk-..." autocomplete="off" />
-      <label for="asrBase">接口地址（OpenAI 兼容的 /audio/transcriptions）</label>
-      <input type="text" id="asrBase" placeholder="https://api.siliconflow.cn/v1" />
-      <label for="asrModel">模型名</label>
-      <input type="text" id="asrModel" placeholder="FunAudioLLM/SenseVoiceSmall" />
-      <div class="row">
-        <button id="btnSaveAsr">保存</button>
-        <button class="ghost" id="btnTestAsr">测试 Key</button>
-        <a class="ghost" id="asrKeyLink" href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noreferrer">获取 Key ↗</a>
-      </div>
-      <div class="result" id="asrOut"></div>
+      <!-- B站登录 -->
+      <section class="sec" id="sec-bili">
+        <div class="card">
+          <h2>B站登录状态<span class="badge req">必做</span></h2>
+          <div id="loginBox" class="box">检测中…</div>
+          <div class="row">
+            <button id="btnRefreshBili">刷新</button>
+            <button class="ghost" id="btnOpenBili">打开 B站</button>
+          </div>
+          <span class="hint">
+            未登录时 B站 字幕接口会返回空数组，插件只能显示「没有字幕」。登录一次即可长期有效。<br/>
+            这里读的是<b>这个浏览器</b>里的 B站 登录态，不需要在插件里单独输账号密码。
+          </span>
+        </div>
+      </section>
 
-      <div class="help">
-        <details open>
-          <summary>第一次用？先拿一个 API Key</summary>
-          <ol>
-            <li>点上面的「获取 Key ↗」注册硅基流动（<span class="free">新用户注册有赠送额度</span>，具体金额以控制台为准）</li>
-            <li>登录后进「API 密钥」→ 新建密钥 → 复制那串 <code>sk-...</code></li>
-            <li>粘到上面的 API Key 输入框，点「保存」，再点「测试 Key」</li>
-          </ol>
-          <p>测试会用 1 秒静音探一次接口，几乎不消耗额度；能返回结果就说明可以用了。</p>
-        </details>
+      <!-- DeepSeek -->
+      <section class="sec" id="sec-ds">
+        <div class="card">
+          <h2>DeepSeek 登录<span class="badge req">必做</span>（用于 AI 总结与聊天）</h2>
+          <div id="dsBox" class="box">检测中…</div>
+          <div class="row">
+            <button id="btnSyncDs">登录 / 同步登录态</button>
+            <button class="ghost" id="btnRecheckDs">我已完成登录</button>
+            <button class="ghost" id="btnClearDs">清除登录态</button>
+          </div>
+          <span class="hint">
+            点「登录 / 同步登录态」会打开 chat.deepseek.com。
+            在那里完成登录后回到本页点「我已完成登录」，token 就会被读取并保存。<br/>
+            如果页面里有登录态但仍读不到，也可以手动粘贴 token（
+            chat.deepseek.com → F12 → Application → Local Storage → <code>userToken</code> → 取 <code>value</code>）。
+          </span>
+          <label for="dsToken" style="margin-top:16px">手动设置 token</label>
+          <input type="text" id="dsToken" placeholder="Bearer token（不含 Bearer 前缀）" />
+          <div class="row">
+            <button id="btnSetToken">校验并保存</button>
+          </div>
+          <div class="result" id="dsOut"></div>
+        </div>
+      </section>
 
-        <details>
-          <summary>换成其他服务商（改三项即可）</summary>
-          <p>只要对方是 <b>OpenAI 兼容</b>的语音转写接口，改这三个输入框就行，不用改代码：</p>
-          <ul>
-            <li><b>API Key</b> — 原样填，插件发的请求头是 <code>Authorization: Bearer &lt;key&gt;</code></li>
-            <li><b>接口地址</b> — 填到 <code>/v1</code> 这一层，插件自己拼 <code>/audio/transcriptions</code></li>
-            <li><b>模型名</b> — 完全按服务商的写法，大小写敏感</li>
-          </ul>
-          <p>例：Groq 填 <code>https://api.groq.com/openai/v1</code> + <code>whisper-large-v3</code>；
-            OpenAI 填 <code>https://api.openai.com/v1</code> + <code>whisper-1</code>。</p>
-          <p>插件发的请求格式是固定的 multipart：<code>model=&lt;模型名&gt;</code>、
-            <code>file=chunk.wav</code>（16kHz 单声道，每段 30 秒）。
-            返回只认 <code>{"text":"…"}</code>、<code>{"data":{"text":"…"}}</code>、
-            <code>{"result":{"text":"…"}}</code> 三种结构。</p>
-          <p><b>以下情况不能只改这三项：</b>接口路径不是 <code>/audio/transcriptions</code>；
-            单次时长限制小于 30 秒；只接受 mp3 / opus 而不收 wav。</p>
-        </details>
+      <!-- 语音转写 -->
+      <section class="sec" id="sec-asr">
+        <div class="card">
+          <h2>语音转文字<span class="badge opt">可选</span>（没有字幕时兜底）</h2>
+          <div id="asrBox" class="box">未配置</div>
+          <label for="asrKey" style="margin-top:14px">API Key</label>
+          <input type="password" id="asrKey" placeholder="sk-..." autocomplete="off" />
+          <label for="asrBase">接口地址（OpenAI 兼容的 /audio/transcriptions）</label>
+          <input type="text" id="asrBase" placeholder="https://api.siliconflow.cn/v1" />
+          <label for="asrModel">模型名</label>
+          <input type="text" id="asrModel" placeholder="FunAudioLLM/SenseVoiceSmall" />
+          <div class="row">
+            <button id="btnSaveAsr">保存</button>
+            <button class="ghost" id="btnTestAsr">测试 Key</button>
+            <a class="ghost" id="asrKeyLink" href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noreferrer">获取 Key ↗</a>
+          </div>
+          <div class="result" id="asrOut"></div>
 
-        <details>
-          <summary>费用与免费额度</summary>
-          <ul>
-            <li>按<b>音频时长</b>计费，不是按视频文件大小。5 分钟的视频大约就是 5 分钟音频。</li>
-            <li>硅基流动<span class="free">新用户注册会有赠送额度</span>，够试用一段时间；
-              具体金额、有效期以控制台「费用中心」为准，用完后按官网价格计费。</li>
-            <li>想省额度：只对确实没字幕的分P 点转写，转完的字幕会进缓存，30 分钟内再看同一 P 不会重复扣费。</li>
-          </ul>
-        </details>
+          <div class="help">
+            <details open>
+              <summary>第一次用？先拿一个 API Key</summary>
+              <ol>
+                <li>点上面的「获取 Key ↗」注册硅基流动（<span class="free">新用户注册有赠送额度</span>，具体金额以控制台为准）</li>
+                <li>登录后进「API 密钥」→ 新建密钥 → 复制那串 <code>sk-...</code></li>
+                <li>粘到上面的 API Key 输入框，点「保存」，再点「测试 Key」</li>
+              </ol>
+              <p>测试会用 1 秒静音探一次接口，几乎不消耗额度；能返回结果就说明可以用了。</p>
+            </details>
 
-        <details>
-          <summary>音频会不会被上传？本地存不存？</summary>
-          <p>会上传 —— 云端识别本质上就是把这 30 秒一段的音频发给你所填的那个接口，
-            这是它能工作的前提，不是插件额外做的事。</p>
-          <p>但插件自己不保存音频：<b>只存在内存里，转写完成即释放，不写磁盘</b>；
-            缓存里只有生成好的字幕文本。如果要连这一步都不出本机，只能用本地模型（whisper.cpp 之类），
-            那和现在这套云端方案是两条路。</p>
-        </details>
-      </div>
-    </div>
+            <details>
+              <summary>换成其他服务商（改三项即可）</summary>
+              <p>只要对方是 <b>OpenAI 兼容</b>的语音转写接口，改这三个输入框就行，不用改代码：</p>
+              <ul>
+                <li><b>API Key</b> — 原样填，插件发的请求头是 <code>Authorization: Bearer &lt;key&gt;</code></li>
+                <li><b>接口地址</b> — 填到 <code>/v1</code> 这一层，插件自己拼 <code>/audio/transcriptions</code></li>
+                <li><b>模型名</b> — 完全按服务商的写法，大小写敏感</li>
+              </ul>
+              <p>例：Groq 填 <code>https://api.groq.com/openai/v1</code> + <code>whisper-large-v3</code>；
+                OpenAI 填 <code>https://api.openai.com/v1</code> + <code>whisper-1</code>。</p>
+              <p>插件发的请求格式是固定的 multipart：<code>model=&lt;模型名&gt;</code>、
+                <code>file=chunk.wav</code>（16kHz 单声道，每段 30 秒）。
+                返回只认 <code>{"text":"…"}</code>、<code>{"data":{"text":"…"}}</code>、
+                <code>{"result":{"text":"…"}}</code> 三种结构。</p>
+              <p><b>以下情况不能只改这三项：</b>接口路径不是 <code>/audio/transcriptions</code>；
+                单次时长限制小于 30 秒；只接受 mp3 / opus 而不收 wav。</p>
+            </details>
 
-    <div class="card">
-      <h2>字幕测试</h2>
-      <label for="testUrl">B站视频链接</label>
-      <input type="text" id="testUrl" placeholder="https://www.bilibili.com/video/BVxxxxxxxxxx?p=1" />
-      <div class="row">
-        <button id="btnTestSub">获取字幕</button>
-      </div>
-      <pre id="testOut">填写链接后点「获取字幕」，可直接验证字幕链路是否正常。</pre>
-      <span class="hint">
-        这里会执行与页面里完全相同的逻辑（含 cid 校验与重试），
-        所以能直接看出是「没登录」「没字幕」还是「其他问题」。
-      </span>
-    </div>
+            <details>
+              <summary>费用与免费额度</summary>
+              <ul>
+                <li>按<b>音频时长</b>计费，不是按视频文件大小。5 分钟的视频大约就是 5 分钟音频。</li>
+                <li>硅基流动<span class="free">新用户注册会有赠送额度</span>，够试用一段时间；
+                  具体金额、有效期以控制台「费用中心」为准，用完后按官网价格计费。</li>
+                <li>想省额度：只对确实没字幕的分P 点转写，转完的字幕会进缓存，30 分钟内再看同一 P 不会重复扣费。</li>
+              </ul>
+            </details>
 
-    <div class="card">
-      <h2>字幕缓存</h2>
-      <div id="cacheBox" class="box" style="margin-bottom:12px">统计中…</div>
-      <button class="ghost" id="btnClearCache">清空字幕缓存</button>
-      <span class="hint">
-        字幕获取成功后本地缓存 6 小时，避免反复请求。
-        B站接口偶发返回其他视频的字幕，缓存可保证同一视频结果稳定。
-      </span>
-    </div>
+            <details>
+              <summary>音频会不会被上传？本地存不存？</summary>
+              <p>会上传 —— 云端识别本质上就是把这 30 秒一段的音频发给你所填的那个接口，
+                这是它能工作的前提，不是插件额外做的事。</p>
+              <p>但插件自己不保存音频：<b>只存在内存里，转写完成即释放，不写磁盘</b>；
+                缓存里只有生成好的字幕文本。如果要连这一步都不出本机，只能用本地模型（whisper.cpp 之类），
+                那和现在这套云端方案是两条路。</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 提示词 -->
+      <section class="sec" id="sec-prompt">
+        <div class="card">
+          <h2>提示词<span class="badge opt">可选</span>（高级）</h2>
+          <div class="hint" style="margin-top:0;margin-bottom:14px">
+            默认已经调好了。只有当你想要不同的输出结构、或想让 AI 用别的方式回答时才需要改。
+            留空或点「恢复默认」就回到内置版本。
+          </div>
+
+          <div class="prompt-item">
+            <label for="pSummary">总结 · 系统提示词</label>
+            <textarea id="pSummary" spellcheck="false"></textarea>
+          </div>
+
+          <div class="prompt-item">
+            <label for="pChat">视频问答 · 系统提示词</label>
+            <textarea id="pChat" spellcheck="false"></textarea>
+          </div>
+
+          <div class="prompt-item">
+            <label for="pChatUser">视频问答 · 首轮消息模板
+              <span class="vars">可用变量：{{subtitle}} {{question}} {{title}} {{owner}} {{duration}}</span>
+            </label>
+            <textarea id="pChatUser" spellcheck="false"></textarea>
+            <div class="hint">
+              <code>{{subtitle}}</code> 会被替换成带时间戳的字幕全文，<code>{{question}}</code> 是你的问题。
+              这两个占位符不要删，否则模型看不到内容。
+            </div>
+          </div>
+
+          <div class="row">
+            <button id="btnSavePrompt">保存</button>
+            <button class="ghost" id="btnResetPrompt">恢复默认</button>
+          </div>
+          <div class="result" id="promptOut"></div>
+        </div>
+      </section>
+
+      <!-- 使用说明 -->
+      <section class="sec" id="sec-usage">
+        <div class="card">
+          <h2>使用说明</h2>
+
+          <dl class="qa">
+            <dt>1. 打开面板</dt>
+            <dd>在 B站 视频页，右下角有一个粉色「字幕」按钮。按钮上的绿点表示已经拿到字幕；点击展开面板。
+              按钮和面板都能拖动，位置会记住。</dd>
+
+            <dt>2. 字幕标签</dt>
+            <dd>按时间排成卡片列表。点任意一句，播放器跳到对应时间；播放时当前句自动高亮。
+              顶部搜索框可以过滤，右侧「导出」保存 TXT，「复制」拷全文。</dd>
+
+            <dt>3. 总结标签</dt>
+            <dd>点「生成总结」，按「一句话概括 / 核心要点 / 关键概念 / 适合谁看」分卡片输出。
+              要点后面的时间戳可以点，直接跳到视频对应位置。生成过程是流式的，可以中途停。</dd>
+
+            <dt>4. 聊天标签</dt>
+            <dd>两种模式：「视频」会把当前视频字幕作为上下文，回答能引用时间点；「普通」就是没有视频上下文的助手。
+              下面的开关可以开深度思考、联网搜索，也能上传文件（文档、图片）一起分析。
+              每条回答下方有「复制」，拷出来是 <b>Markdown 源码</b>，可以直接贴到别处。</dd>
+
+            <dt>5. 视频没有字幕怎么办</dt>
+            <dd>如果 B站 没给这个分P 提供字幕轨，面板会提示「该视频没有可用字幕」，并出现「语音转文字」按钮。
+              点它会在页面里下载这段音频、切成 30 秒一段送去识别，生成带时间点的字幕。<br/>
+              需要先在设置里配好 ASR API Key（见「语音转文字」那一栏）。转写期间视频会自动暂停，
+              避免播到结尾触发连播跳到下一个视频。</dd>
+
+            <dt>6. 面板挡住视频了</dt>
+            <dd>面板右下角可以拉伸改大小，标题栏可以拖动位置；悬浮按钮也能拖到不挡画面的地方。缩放和位置都会记住。</dd>
+          </dl>
+        </div>
+
+        <div class="card">
+          <h2>常见问题</h2>
+          <dl class="qa">
+            <dt>显示「没有字幕」，但视频里明明有字</dt>
+            <dd>那种字多半是<b>直接压在画面里</b>的（录屏、教程视频常见），不是字幕轨，任何接口都读不到。
+              可以试「语音转文字」把它识别出来。</dd>
+
+            <dt>提示 B站 未登录 / 登录已失效</dt>
+            <dd>去「B站登录」那一栏点「刷新」。还是不行就在这个浏览器里重新登录一次 bilibili.com。</dd>
+
+            <dt>换了 Key 之后转写结果还是旧的</dt>
+            <dd>字幕有 30 分钟缓存。去「测试与缓存」清空一次，再回视频页重试。</dd>
+
+            <dt>总结 / 聊天点不动</dt>
+            <dd>多半是 DeepSeek 登录态过期。去「DeepSeek 登录」重新同步一次。</dd>
+          </dl>
+        </div>
+      </section>
+
+      <!-- 测试与缓存 -->
+      <section class="sec" id="sec-tools">
+        <div class="card">
+          <h2>字幕测试</h2>
+          <label for="testUrl">B站视频链接</label>
+          <input type="text" id="testUrl" placeholder="https://www.bilibili.com/video/BVxxxxxxxxxx?p=1" />
+          <div class="row">
+            <button id="btnTestSub">获取字幕</button>
+          </div>
+          <pre id="testOut">填写链接后点「获取字幕」，可直接验证字幕链路是否正常。</pre>
+          <span class="hint">
+            这里会执行与页面里完全相同的逻辑（含权威轨道校验与重试），
+            所以能直接看出是「没登录」「没字幕」还是「其他问题」。
+          </span>
+        </div>
+
+        <div class="card">
+          <h2>字幕缓存</h2>
+          <div id="cacheBox" class="box" style="margin-bottom:12px">统计中…</div>
+          <button class="ghost" id="btnClearCache">清空字幕缓存</button>
+          <span class="hint">
+            字幕获取成功后本地缓存 30 分钟，避免反复请求。
+            换了 ASR 服务商、或怀疑结果不对时，清一次缓存再重试。
+          </span>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script src="options.js"></script>

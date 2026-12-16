@@ -15,6 +15,7 @@ import {
 } from "./lib/subtitle.js";
 import { DeepSeekClient, decodeJwtPayload, isTokenUsable } from "./lib/deepseek.js";
 import { transcribeAll, transcribeWav, encodeWav, ASR_DEFAULTS } from "./lib/asr.js";
+import { effectivePrompts, normalizeOverride } from "./lib/prompts.js";
 
 // 字幕缓存。
 //
@@ -595,6 +596,25 @@ async function getDeepSeekAuth() {
 }
 
 // ---------------------------------------------------------------------------
+// 提示词（总结 / 视频问答）
+// ---------------------------------------------------------------------------
+
+async function getPrompts() {
+  const { promptCfg } = await chrome.storage.local.get("promptCfg");
+  return effectivePrompts(promptCfg);
+}
+
+async function savePrompts(raw) {
+  const override = normalizeOverride(raw);
+  if (Object.keys(override).length) {
+    await chrome.storage.local.set({ promptCfg: override });
+  } else {
+    await chrome.storage.local.remove("promptCfg");
+  }
+  return getPrompts();
+}
+
+// ---------------------------------------------------------------------------
 // 消息路由
 // ---------------------------------------------------------------------------
 
@@ -748,6 +768,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "DS_CLEAR": {
           await chrome.storage.local.remove("ds_auth");
           sendResponse({ ok: true });
+          return;
+        }
+        case "PROMPTS_GET": {
+          sendResponse({ ok: true, data: await getPrompts() });
+          return;
+        }
+        case "PROMPTS_SAVE": {
+          sendResponse({ ok: true, data: await savePrompts(msg.value) });
+          return;
+        }
+        case "PROMPTS_RESET": {
+          await chrome.storage.local.remove("promptCfg");
+          sendResponse({ ok: true, data: await getPrompts() });
           return;
         }
         case "OPEN_OPTIONS": {

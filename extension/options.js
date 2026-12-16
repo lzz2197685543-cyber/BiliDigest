@@ -139,9 +139,130 @@ async function testAsr() {
     : `失败：${r.error || "未知错误"}`;
 }
 
+/* ---------------- 提示词 ---------------- */
+
+let promptState = { defaults: {}, override: {}, custom: {} };
+
+async function refreshPrompts() {
+  const r = await send("PROMPTS_GET");
+  if (!r.ok || !r.data) {
+    $("promptOut").textContent = `读取失败：${r.error || "未知错误"}`;
+    return;
+  }
+  promptState = r.data;
+  $("pSummary").value = r.data.effective.summarySystem;
+  $("pChat").value = r.data.effective.chatSystem;
+  $("pChatUser").value = r.data.effective.chatUserTemplate;
+  const n = Object.keys(r.data.custom || {}).filter((k) => r.data.custom[k]).length;
+  $("promptOut").textContent = n ? `已自定义 ${n} 项（其余使用默认）` : "当前全部使用默认提示词";
+}
+
+async function savePrompts() {
+  const value = {
+    summarySystem: $("pSummary").value,
+    chatSystem: $("pChat").value,
+    chatUserTemplate: $("pChatUser").value,
+  };
+  // 和默认值完全一样就不算自定义，避免存一堆无意义的覆盖
+  for (const k of Object.keys(value)) {
+    const d = (promptState.defaults || {})[k] || "";
+    if (value[k].trim() === d.trim()) value[k] = "";
+  }
+  const r = await send("PROMPTS_SAVE", { value });
+  if (!r.ok) {
+    $("promptOut").textContent = `保存失败：${r.error || "未知错误"}`;
+    return;
+  }
+  promptState = r.data;
+  $("promptOut").textContent = "已保存，下次打开视频页面生效";
+}
+
+async function resetPrompts() {
+  const r = await send("PROMPTS_RESET");
+  if (!r.ok) {
+    $("promptOut").textContent = `恢复失败：${r.error || "未知错误"}`;
+    return;
+  }
+  promptState = r.data;
+  $("pSummary").value = r.data.effective.summarySystem;
+  $("pChat").value = r.data.effective.chatSystem;
+  $("pChatUser").value = r.data.effective.chatUserTemplate;
+  $("promptOut").textContent = "已恢复默认提示词";
+}
+
+/* ---------------- 分区导航 ---------------- */
+
+const SECTIONS = ["start", "bili", "ds", "asr", "prompt", "usage", "tools"];
+
+
+// 每次刷新完状态后同步侧栏圆点与快速开始里的完成态
+for (const fnName of ["refreshBiliLogin", "refreshDsLogin", "refreshAsr"]) {
+  const orig = window[fnName];
+  if (typeof orig === "function") {
+    window[fnName] = async function (...args) {
+      const r = await orig.apply(this, args);
+      try { updateStatusDots(); } catch {}
+      return r;
+    };
+  }
+}
+
+function showSection(key) {
+  if (!SECTIONS.includes(key)) key = "start";
+  for (const sec of SECTIONS) {
+    const el = document.getElementById("sec-" + sec);
+    if (el) el.classList.toggle("active", sec === key);
+  }
+  for (const btn of document.querySelectorAll(".nav-item")) {
+    btn.classList.toggle("active", btn.dataset.sec === key);
+  }
+  if (location.hash !== "#" + key) history.replaceState(null, "", "#" + key);
+  window.scrollTo({ top: 0 });
+
+  // 进入某个分区时顺便刷新它的状态，避免显示过期信息
+  if (key === "bili") refreshBiliLogin();
+  if (key === "ds") refreshDsLogin();
+  if (key === "asr") refreshAsr();
+  if (key === "tools") refreshCache();
+  if (key === "start") updateStatusDots();
+}
+
+/** 侧栏圆点 + 快速开始里的完成态 */
+function updateStatusDots() {
+  const biliOk = /已登录/.test(($("loginBox") || {}).textContent || "") && !/未登录|失效/.test(($("loginBox") || {}).textContent || "");
+  const dsOk = /已登录/.test(($("dsBox") || {}).textContent || "");
+  const asrOk = /已配置/.test(($("asrBox") || {}).textContent || "");
+
+  const set = (name, ok) => {
+    const d = document.querySelector('.dot[data-dot="' + name + '"]');
+    if (d) d.className = "dot " + (ok ? "ok" : "warn");
+  };
+  set("bili", biliOk);
+  set("ds", dsOk);
+  set("asr", asrOk);
+
+  const step = (id, ok) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("done", ok);
+  };
+  step("step-bili", biliOk);
+  step("step-ds", dsOk);
+  step("step-asr", asrOk);
+}
+
 /* ---------------- 初始化 ---------------- */
 
 async function init() {
+  // 侧栏导航
+  for (const btn of document.querySelectorAll(".nav-item")) {
+    btn.addEventListener("click", () => showSection(btn.dataset.sec));
+  }
+  for (const btn of document.querySelectorAll("[data-goto]")) {
+    btn.addEventListener("click", () => showSection(btn.dataset.goto));
+  }
+  window.addEventListener("hashchange", () => showSection((location.hash || "#start").slice(1)));
+  showSection((location.hash || "#start").slice(1));
+
   $("btnRefreshBili").addEventListener("click", refreshBiliLogin);
   $("btnOpenBili").addEventListener("click", () => {
     chrome.tabs.create({ url: "https://www.bilibili.com/" });
@@ -149,6 +270,10 @@ async function init() {
 
   $("btnSyncDs").addEventListener("click", syncDs);
   $("btnRecheckDs").addEventListener("click", recheckDs);
+
+  $("btnSavePrompt").addEventListener("click", savePrompts);
+  $("btnResetPrompt").addEventListener("click", resetPrompts);
+  await refreshPrompts();
 
   $("btnSaveAsr").addEventListener("click", saveAsr);
   $("btnTestAsr").addEventListener("click", testAsr);
