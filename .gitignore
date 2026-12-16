@@ -34,3 +34,6 @@ desktop.ini
 
 # ---- 日志 ----
 *.log
+
+# ---- Chrome 加载扩展时自动生成的产物 ----
+extension/_metadata/
