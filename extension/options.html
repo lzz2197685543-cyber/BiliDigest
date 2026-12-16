@@ -18,7 +18,7 @@
     }
     .card h2 { font-size: 14.5px; margin: 0 0 12px; font-weight: 600; }
     label { display: block; font-weight: 600; margin-bottom: 7px; font-size: 13.5px; }
-    input[type=text] {
+    input[type=text], input[type=password] {
       width: 100%; box-sizing: border-box; padding: 9px 11px;
       border: 1px solid #e5e7eb; border-radius: 8px; font-size: 14px;
       font-family: inherit; outline: none;
@@ -45,6 +45,22 @@
     code { background: #f1f3f5; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
     .box { font-size: 13px; line-height: 1.8; }
     ol { padding-left: 20px; line-height: 1.9; color: #3b3f45; font-size: 13px; margin: 8px 0; }
+
+    /* 说明区：默认收起，展开后逐条读 */
+    .help { margin-top: 16px; font-size: 12.5px; line-height: 1.75; color: #3b3f45; }
+    .help details { border-top: 1px solid #f1f3f5; padding: 9px 0 4px; }
+    .help details:first-of-type { border-top: 1px solid #eef0f3; }
+    .help summary {
+      cursor: pointer; font-weight: 600; color: #18191c; font-size: 13px;
+      list-style: none; padding: 2px 0;
+    }
+    .help summary::-webkit-details-marker { display: none; }
+    .help summary::before { content: "▸ "; color: #9aa0a6; }
+    .help details[open] summary::before { content: "▾ "; }
+    .help ul { margin: 7px 0 0; padding-left: 18px; }
+    .help li { margin: 4px 0; }
+    .help p { margin: 7px 0 0; }
+    .help .free { color: #15803d; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -104,11 +120,55 @@
         <a class="ghost" id="asrKeyLink" href="https://cloud.siliconflow.cn/account/ak" target="_blank" rel="noreferrer">获取 Key ↗</a>
       </div>
       <div class="result" id="asrOut"></div>
-      <span class="hint">
-        B站 没有给这个分P 提供字幕轨时，字幕面板里会出现「语音转文字」按钮：
-        在视频页下载音频 → 切成 30 秒一段 → 调这里配置的接口 → 生成带时间的字幕。<br/>
-        音频只在内存里停留，转写完成即丢弃，不写磁盘；生成的字幕会进字幕缓存（30 分钟）。
-      </span>
+
+      <div class="help">
+        <details open>
+          <summary>第一次用？先拿一个 API Key</summary>
+          <ol>
+            <li>点上面的「获取 Key ↗」注册硅基流动（<span class="free">新用户注册有赠送额度</span>，具体金额以控制台为准）</li>
+            <li>登录后进「API 密钥」→ 新建密钥 → 复制那串 <code>sk-...</code></li>
+            <li>粘到上面的 API Key 输入框，点「保存」，再点「测试 Key」</li>
+          </ol>
+          <p>测试会用 1 秒静音探一次接口，几乎不消耗额度；能返回结果就说明可以用了。</p>
+        </details>
+
+        <details>
+          <summary>换成其他服务商（改三项即可）</summary>
+          <p>只要对方是 <b>OpenAI 兼容</b>的语音转写接口，改这三个输入框就行，不用改代码：</p>
+          <ul>
+            <li><b>API Key</b> — 原样填，插件发的请求头是 <code>Authorization: Bearer &lt;key&gt;</code></li>
+            <li><b>接口地址</b> — 填到 <code>/v1</code> 这一层，插件自己拼 <code>/audio/transcriptions</code></li>
+            <li><b>模型名</b> — 完全按服务商的写法，大小写敏感</li>
+          </ul>
+          <p>例：Groq 填 <code>https://api.groq.com/openai/v1</code> + <code>whisper-large-v3</code>；
+            OpenAI 填 <code>https://api.openai.com/v1</code> + <code>whisper-1</code>。</p>
+          <p>插件发的请求格式是固定的 multipart：<code>model=&lt;模型名&gt;</code>、
+            <code>file=chunk.wav</code>（16kHz 单声道，每段 30 秒）。
+            返回只认 <code>{"text":"…"}</code>、<code>{"data":{"text":"…"}}</code>、
+            <code>{"result":{"text":"…"}}</code> 三种结构。</p>
+          <p><b>以下情况不能只改这三项：</b>接口路径不是 <code>/audio/transcriptions</code>；
+            单次时长限制小于 30 秒；只接受 mp3 / opus 而不收 wav。</p>
+        </details>
+
+        <details>
+          <summary>费用与免费额度</summary>
+          <ul>
+            <li>按<b>音频时长</b>计费，不是按视频文件大小。5 分钟的视频大约就是 5 分钟音频。</li>
+            <li>硅基流动<span class="free">新用户注册会有赠送额度</span>，够试用一段时间；
+              具体金额、有效期以控制台「费用中心」为准，用完后按官网价格计费。</li>
+            <li>想省额度：只对确实没字幕的分P 点转写，转完的字幕会进缓存，30 分钟内再看同一 P 不会重复扣费。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>音频会不会被上传？本地存不存？</summary>
+          <p>会上传 —— 云端识别本质上就是把这 30 秒一段的音频发给你所填的那个接口，
+            这是它能工作的前提，不是插件额外做的事。</p>
+          <p>但插件自己不保存音频：<b>只存在内存里，转写完成即释放，不写磁盘</b>；
+            缓存里只有生成好的字幕文本。如果要连这一步都不出本机，只能用本地模型（whisper.cpp 之类），
+            那和现在这套云端方案是两条路。</p>
+        </details>
+      </div>
     </div>
 
     <div class="card">
