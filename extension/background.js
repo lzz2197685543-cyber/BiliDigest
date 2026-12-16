@@ -15,8 +15,22 @@ import {
 } from "./lib/subtitle.js";
 import { DeepSeekClient, decodeJwtPayload, isTokenUsable } from "./lib/deepseek.js";
 
-// 成功的字幕缓存 6 小时；B站串号是随机的，缓存能避免反复碰运气
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+// 字幕缓存。
+//
+// 为什么要 TTL：B站返回的分片会随机串号，同一视频多请求几次才稳，
+// 缓存能避免每次进页面都重碰运气。
+//
+// 为什么只留 30 分钟：早期给的是 6 小时，代价太大 —— 只要有一次写进错误结果，
+// 用户接下来半天都会看到同一段无关字幕，而且完全无感知（UI 不会提示「这是缓存」）。
+// 现在有 view?cid= 的权威白名单兜底，错误结果本来就进不了缓存，
+// 缩短 TTL 主要是给「万一」留一条自愈路径。
+const CACHE_TTL_MS = 30 * 60 * 1000;
+
+// 缓存版本号。**改动字幕获取/校验逻辑时必须 +1**：
+// 老条目在 TTL 内不会被覆盖，只能靠版本号让它们整体失约。
+//   v1 → 纯 cid 校验（会误杀纯哈希地址）
+//   v2 → view?cid= 权威白名单（修掉了无字幕分P 显示别人字幕的问题）
+const CACHE_VERSION = "v2";
 
 // ---------------------------------------------------------------------------
 // 登录态
@@ -156,7 +170,38 @@ const inflight = new Map();
 /** 从 url 提取稳定缓存键（避免 ?p=1 与无参数的差异） */
 function cacheKey(url) {
   const { bvid, page } = parseVideoUrl(url);
-  return bvid ? `sub:v1:${bvid}:p${page}` : null;
+  return bvid ? `sub:${CACHE_VERSION}:${bvid}:p${page}` : null;
+}
+
+/**
+ * 清掉非当前版本的字幕缓存。
+ *
+ * 缓存键里带版本号，所以升版本后老条目永远不会再被读到；但如果不删，
+ * 它们会一直占着 storage 直到用户清理扩展数据。
+ *
+ * ⚠️ 只能在「已经响应过消息之后」调用。实测在 module 顶层直接调
+ *    chrome.storage.local.get(null) 会拿到空对象（此时 storage 还没就绪），
+ *    结果就是清理悄悄失效 —— 表现为升版本后旧键仍然堆在 storage 里。
+ */
+async function sweepStaleCache() {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const prefix = "sub:";
+    const current = `sub:${CACHE_VERSION}:`;
+    const stale = Object.keys(all).filter((k) => k.startsWith(prefix) && !k.startsWith(current));
+    if (stale.length) await chrome.storage.local.remove(stale);
+    return stale.length;
+  } catch {
+    return 0;
+  }
+}
+
+// 一次性清理：真正开始取字幕时才做，确保 storage 已就绪。
+let cacheSwept = false;
+async function sweepOnce() {
+  if (cacheSwept) return;
+  cacheSwept = true;
+  await sweepStaleCache();
 }
 
 /**
@@ -182,6 +227,8 @@ async function doGetSubtitlesWithRetry(url, rounds = 2, onLog) {
 }
 
 async function getSubtitlesCached(url, force = false) {
+  // 第一次取字幕时顺手清掉旧版本缓存（storage 此时一定已就绪）
+  await sweepOnce();
   const key = cacheKey(url);
   if (!force && key) {
     const got = await chrome.storage.local.get(key);
@@ -575,6 +622,9 @@ function dataUrlToBytes(dataUrl) {
 chrome.runtime.onInstalled.addListener(async () => {
   // 纯 JS 版不再需要本地服务地址
   await chrome.storage.local.remove(["serverBase", "bili"]);
+  // 升级（含版本号变更）时立刻清掉旧版字幕缓存，
+  // 否则用户会在 TTL 内继续读到用旧逻辑写入的错误结果。
+  await sweepStaleCache();
 });
 
 // 点击图标：跳到设置页（面板已内嵌在页面里，不再需要独立标签页）

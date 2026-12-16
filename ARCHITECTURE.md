@@ -50,7 +50,7 @@
 │  职责一：B站字幕                                              │
 │    chrome.cookies ──▶ 登录态                                  │
 │    fetch wbi/v2 ──▶ 轨道列表 ──▶ cid 校验 ──▶ 下载字幕文件    │
-│    chrome.storage.local 缓存 6 小时                           │
+│    chrome.storage.local 缓存 30 分钟                          │
 │                                                              │
 │  职责二：DeepSeek                                             │
 │    chrome.scripting 注入 ──▶ 读 localStorage.userToken       │
@@ -72,7 +72,7 @@ content.js            background.js                   B站
     │                       │                          │
     │ SUBTITLES{url}        │                          │
     ├──────────────────────▶│                          │
-    │                       │ 查缓存（sub:v1:BVxxx:pN）│
+    │                       │ 查缓存（sub:v2:BVxxx:pN）│
     │                       │ 命中且未过期 ─▶ 直接返回  │
     │                       │                          │
     │                       │ GET x/web-interface/view │
@@ -251,7 +251,15 @@ const allowed = new Set(auth.map(t => t.id));
 
 `view?cid=` 不可用时（网络异常、接口改版）自动退回到 cid 校验那套逻辑，不会因为没有白名单就完全瘫掉。
 
-> 缓存副作用：缓存键是 `sub:v1:<bvid>:p<page>`，把错误结果缓存 6 小时。修好逻辑后如果页面还是显示旧数据，需要清一次 `sub:v1:*`。
+#### 缓存策略：TTL + 版本号
+
+缓存键是 `sub:v2:<bvid>:p<page>`，TTL 30 分钟。
+
+- **TTL 从 6 小时缩到 30 分钟**：一次错误结果的代价太大 —— 用户接下来半天都会看到同一段无关字幕，而且界面不会提示「这是缓存」。现在有权威白名单兜底，错误结果本就进不了缓存，短 TTL 只是给万一留条自愈路径。
+- **键里带版本号**：改字幕获取/校验逻辑时把 `CACHE_VERSION` +1，老条目整体失约，不会被读到。当初从「cid 校验」换成「权威白名单」时没升版本，结果旧错误数据在 TTL 内继续生效。
+- **旧版键在首次取字幕时清掉**。不能在 module 顶层清：实测此时 `chrome.storage.local.get(null)` 返回空对象，清理会静默失效。
+
+> 排查时踩过的坑：改完代码重启浏览器，Service Worker 仍执行旧源码 —— Chrome 的 `Default/Service Worker/ScriptCache` 里存着编译缓存，**只重启浏览器不会失效**，必须在 `chrome://extensions` 点一次「重新加载」。用 CDP 的 `Debugger.getScriptSource` 能直接读到正在执行的源码，比看磁盘文件可靠。
 
 #### 接口选择：wbi/v2 优先
 
@@ -926,7 +934,7 @@ els.chatInput.addEventListener("keydown", (e) => {
 | 大模型接入 | DeepSeek 网页协议 | 官方 API | 不需要 key、不花钱，复用用户已有登录态 |
 | 流式传输 | long-lived port | sendMessage | SW 会休眠，长连接能承载流且能感知断开 |
 | 面板位置 | 页内 Shadow DOM | 独立窗口 / 弹窗 | 不遮挡视频、随页面切换自动跟随、样式完全隔离 |
-| 字幕缓存 | 6 小时 | 不缓存 | B站串号是随机的，缓存保证同一视频结果稳定 |
+| 字幕缓存 | 30 分钟 | 不缓存 | 太长的 TTL 会让一次错误结果持续很久；键里带版本号，改逻辑即失效 |
 
 ---
 
