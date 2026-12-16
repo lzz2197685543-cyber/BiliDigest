@@ -504,6 +504,19 @@ function switchChatMode(mode) {
 
 时间列保持在 34px 左右不放大——它只是定位用的，卡片才是内容主体。
 
+#### 顶栏的「设置」按钮
+
+纯图标按钮在这套深色顶栏里辨识度太低（26px 的齿轮，和关闭键挤在一起）。改成「图标 + 文字」的小胶囊：
+
+```css
+.hd .gearbtn { height: 26px; width: auto; padding: 0 10px 0 8px; gap: 5px; border-radius: 13px; }
+```
+
+两个细节：
+
+- **必须用 `.hd` 前缀**。`.iconbtn` 定义在它后面，会把 `width`/`padding` 覆盖回 26px 的圆形（同权重、后写者赢），第一次改完量出来还是 61→26，就是这个原因。
+- 高度保持 26px 与关闭键对齐，只放宽宽度，顶栏高度不变。
+
 #### Markdown 渲染器
 
 DeepSeek 的回答基本是 Markdown，直接当纯文本丢进去很难读。这里没有引 markdown-it——整个扩展要免构建加载，多背 100KB 只为几种语法不划算。手写的渲染器约 150 行，支持：

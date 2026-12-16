@@ -480,25 +480,36 @@ const CSS = `
 }
 .closebtn:active { background: rgba(255,255,255,.22); color: #fff; }
 
-/* 设置键：和关闭键同款圆形按钮，放在它左边 */
-.gearbtn {
-  width: 26px;
+/* 设置键：图标 + 文字的小胶囊。
+   注意用 .hd 提升优先级 —— .iconbtn 定义在后面，会把 width/padding 覆盖回 26px 圆形。 */
+.hd .gearbtn {
   height: 26px;
-  border-radius: 50%;
-  border: 1px solid rgba(255,255,255,.18);
-  background: rgba(255,255,255,.06);
-  color: rgba(255,255,255,.85);
-  display: grid;
-  place-items: center;
-  margin-right: 6px;
+  width: auto;
+  padding: 0 10px 0 8px;
+  gap: 5px;
+  border-radius: 13px;
+  border: 1px solid rgba(255,255,255,.3);
+  background: rgba(255,255,255,.12);
+  color: rgba(255,255,255,.95);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  margin-right: 2px;
 }
-.gearbtn svg { width: 14px; height: 14px; }
-.gearbtn:hover {
-  background: rgba(255,255,255,.14);
-  border-color: rgba(255,255,255,.3);
+.hd .gearbtn svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.hd .gearbtn:hover {
+  background: rgba(255,255,255,.22);
+  border-color: rgba(255,255,255,.5);
   color: #fff;
 }
-.gearbtn:active { background: rgba(255,255,255,.22); }
+.hd .gearbtn:active { background: rgba(255,255,255,.3); color: #fff; }
+.hd .gearbtn:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
 /* 窄屏：面板更窄，工具栏按钮收紧，仍然不压标题 */
 @media (max-width: 520px) {
   .wrap {
@@ -1810,12 +1821,13 @@ function build() {
         <span class="t">BiliDigest<span class="ai-badge">AI</span></span>
         <span class="sp"></span>
         <span class="meta"></span>
-        <button class="iconbtn gearbtn" data-act="openOptions" title="设置（API Key / 登录态）" aria-label="设置">
+        <button class="iconbtn gearbtn" data-act="openOptions" title="打开设置：API Key / 登录态 / 缓存" aria-label="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>
           </svg>
+          <span>设置</span>
         </button>
         <button class="iconbtn closebtn" data-act="collapse" title="收起面板" aria-label="收起面板">✕</button>
       </div>
